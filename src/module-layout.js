@@ -58,6 +58,7 @@ export function readKnob(knob) {
  *   their place relative to the module's corner
  */
 export function arrangeModule(module, opts) {
+  const measure = (content, fontSize) => textWidth(content, fontSize) * (opts.textScale || 1);
   const isAttenuator = knob => knob.input !== undefined && module.inputs.includes(knob.input);
   const attenuators = module.knobs.filter(isAttenuator);
   const main = module.knobs.filter(knob => !isAttenuator(knob));
@@ -69,7 +70,7 @@ export function arrangeModule(module, opts) {
 
   // Small knobs sit beside the name of the input they scale
   const attenuatorX = Math.ceil(PORT_TEXT + SMALL_KNOB + RING + 5 +
-    Math.max(0, ...attenuators.map(knob => textWidth(knob.input, 10))));
+    Math.max(0, ...attenuators.map(knob => measure(knob.input, 10))));
   const controls = attenuators.map(knob => ({
     knob,
     kind: 'attenuator',
@@ -82,10 +83,10 @@ export function arrangeModule(module, opts) {
 
   const left = Math.max(
     0,
-    ...module.inputs.map(name => PORT_TEXT + textWidth(name, 10)),
-    ...attenuators.map(knob => attenuatorX + SMALL_KNOB + RING + 3 + textWidth(readKnob(knob).text, 8))
+    ...module.inputs.map(name => PORT_TEXT + measure(name, 10)),
+    ...attenuators.map(knob => attenuatorX + SMALL_KNOB + RING + 3 + measure(readKnob(knob).text, 8))
   );
-  const right = Math.max(0, ...module.outputs.map(name => PORT_TEXT + textWidth(name, 10)));
+  const right = Math.max(0, ...module.outputs.map(name => PORT_TEXT + measure(name, 10)));
   const ports = Math.max(module.inputs.length, module.outputs.length);
   const portsBottom = ports ? portY(ports - 1) + 14 : HEADER;
 
@@ -94,8 +95,8 @@ export function arrangeModule(module, opts) {
     const { text } = readKnob(knob);
     const kind = (knob.style || (Array.isArray(knob.positions) ? 'box' : 'knob')) === 'box' ? 'box' : 'knob';
     const radius = knob.radius ?? opts.compactKnobRadius;
-    const valueWidth = kind === 'box' ? Math.max(20, textWidth(text, 9) + 10) : Math.max(2 * (radius + RING), textWidth(text, 9));
-    return { knob, kind, radius, valueWidth, width: Math.max(MIN_CELL, valueWidth, textWidth(knob.name, 9)) };
+    const valueWidth = kind === 'box' ? Math.max(20, measure(text, 9) + 10) : Math.max(2 * (radius + RING), measure(text, 9));
+    return { knob, kind, radius, valueWidth, width: Math.max(MIN_CELL, valueWidth, measure(knob.name, 9)) };
   });
   const rowHeight = 2 * Math.max(opts.compactKnobRadius, ...cells.map(cell => cell.radius)) + 2 * RING + 27;
   const fitRows = Math.max(1, Math.floor((portsBottom - HEADER) / rowHeight));
@@ -112,7 +113,7 @@ export function arrangeModule(module, opts) {
   const labelSizes = module.labels.map(label => {
     const lines = String(label.text || '').trimEnd().split('\n');
     return {
-      width: label.width || Math.ceil(Math.max(...lines.map(line => textWidth(line, 9))) + 10),
+      width: label.width || Math.ceil(Math.max(...lines.map(line => measure(line, 9))) + 10),
       height: label.height || lines.length * LINE_HEIGHT + 7,
       title: label.title ? LINE_HEIGHT : 0
     };
@@ -121,7 +122,7 @@ export function arrangeModule(module, opts) {
   const middle = Math.max(gridWidth, ...labelSizes.map(size => size.width));
   const width = Math.ceil(Math.max(
     module.width || 0,
-    textWidth(module.name, 14) * 1.08 + 20,
+    measure(module.name, 14) * 1.08 + 20,
     (left ? left + GAP : GAP) + middle + (right ? right + GAP : GAP)
   ));
   // Centre the controls in the space between the port names

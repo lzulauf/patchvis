@@ -12,3 +12,6 @@ export function generateSVGFromConfig(config, options = {}) {
 
 export { renderPatch } from './renderer.js';
 export { parseConfig } from './parser.js';
+export { THEMES, registerTheme } from './themes.js';
+// Building blocks for a theme's own components
+export { COMPONENTS, arcPath, escapeXml, knobSpan, knobText, onCircle, text } from './components.js';

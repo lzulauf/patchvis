@@ -5,13 +5,14 @@ import yaml from 'js-yaml';
 import { generateSVGFromConfig, parseConfig } from '../src/index.js';
 import { arrangeModule } from '../src/module-layout.js';
 import { DEFAULT_OPTIONS } from '../src/renderer.js';
+import { THEMES, registerTheme } from '../src/themes.js';
 import { routeCables } from '../src/router.js';
 
 const load = name => yaml.load(fs.readFileSync(new URL(`../example/${name}`, import.meta.url), 'utf8'));
 const knob = settings => generateSVGFromConfig({ modules: [{ name: 'm', knobs: [{ name: 'k', ...settings }] }] });
 const arrange = settings => arrangeModule(
   parseConfig({ modules: [{ name: 'm', ...settings }] }).modules[0],
-  { ...DEFAULT_OPTIONS }
+  { ...DEFAULT_OPTIONS, ...THEMES.light }
 );
 const pointer = svg => {
   const [x1, y1, x2, y2] = svg.match(/<line x1="(.+?)" y1="(.+?)" x2="(.+?)" y2="(.+?)"/).slice(1).map(Number);
@@ -162,6 +163,29 @@ test('columns line a module up with its cables', () => {
   const paths = [...svg.matchAll(/<path d="([^"]+)" fill="none" stroke="red"/g)].map(m => m[1]);
   assert.equal(paths.length, 2);
   paths.forEach(d => assert.doesNotMatch(d, /Q/, 'cable has a bend'));
+});
+
+for (const theme of Object.keys(THEMES)) {
+  test(`theme ${theme} draws every part`, () => {
+    for (const name of ['patch.yaml', 'big-cat-roar.yaml']) {
+      const svg = generateSVGFromConfig(load(name), { theme });
+      assert.doesNotMatch(svg, /NaN|undefined|\[object/);
+      for (const [, id] of svg.matchAll(/url\(#([^)]+)\)/g)) assert.ok(svg.includes(`id="${id}"`), `missing ${id}`);
+    }
+  });
+}
+
+test('a theme can draw a part its own way', () => {
+  const config = { modules: [{ name: 'm', inputs: ['i'], knobs: [{ name: 'k', value: 0.25 }] }] };
+  registerTheme('test', {
+    base: 'dark',
+    components: { knob: ({ name, value, angle }, theme) => `<star name="${name}" value="${value}" angle="${angle}" ink="${theme.valueColor}"/>` }
+  });
+  const svg = generateSVGFromConfig({ ...config, options: { theme: 'test', valueColor: 'gold' } });
+  delete THEMES.test;
+  assert.match(svg, /<star name="k" value="0.25" angle="-75" ink="gold"\/>/);
+  assert.ok(svg.includes(THEMES.dark.backgroundColor), 'keeps the rest of its base');
+  assert.throws(() => generateSVGFromConfig(config, { theme: 'nope' }), /Unknown theme "nope"/);
 });
 
 test('a knob with a single position renders', () => {

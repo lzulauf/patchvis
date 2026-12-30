@@ -210,6 +210,46 @@ const svg = generateSVGFromConfig(config, options);
 
 The same options can go under `options:` in the YAML.
 
+### Themes
+
+Set `theme` in the options to `light` (the default), `dark`, `blueprint`,
+`print`, `retro` or `minimal`:
+
+```yaml
+options:
+  theme: dark
+  valueColor: '#fc0'   # Any single value can still be overridden
+```
+
+A theme is more than colours: it has `components`, functions that draw each part.
+The renderer decides where a part goes and what it says, and the component
+returns its SVG. Register your own on top of an existing theme:
+
+```javascript
+import { registerTheme, knobText } from 'patchvis';
+
+registerTheme('squares', {
+  base: 'dark',
+  valueColor: '#ff5da2',
+  components: {
+    // value runs 0 to 1, angle runs -150 to 150 degrees
+    knob: (props, theme) => {
+      const { x, y, radius, value } = props;
+      const size = radius * 2;
+      return `<rect x="${x - radius}" y="${y - radius}" width="${size}" height="${size}" fill="${theme.trackColor}"/>` +
+        `<rect x="${x - radius}" y="${y + radius - size * value}" width="${size}" height="${size * value}" fill="${theme.valueColor}"/>` +
+        knobText(props, theme);
+    }
+  }
+});
+```
+
+The components are `defs`, `background`, `title`, `group`, `module`, `port`,
+`knob`, `attenuator`, `box`, `label`, `cable` and `tag`. `src/components.js` lists
+what each one receives, and `src/themes.js` has the built-in themes as examples.
+Escape any text you draw yourself with `escapeXml`, or use the `text` helper.
+If your font is wider than Arial, set `textScale` so modules leave room for it.
+
 ### Running the Example
 
 1. Build the library: `npm run build`

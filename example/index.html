@@ -174,6 +174,15 @@
       font-family: inherit;
       transition: background 0.2s;
     }
+    select {
+      padding: 6px 8px;
+      background: #3e3e42;
+      color: #ffffff;
+      border: none;
+      border-radius: 2px;
+      font-size: 13px;
+      font-family: inherit;
+    }
     button:hover {
       background: #1177bb;
     }
@@ -275,7 +284,10 @@
       <div class="panel-header">
         <span class="preview-title">Preview</span>
         <div class="toolbar">
-          <button id="copySvgBtn" class="secondary" style="margin-left: auto;">Copy as PNG</button>
+          <select id="themeSelect" title="Theme" style="margin-left: auto;">
+            <option value="">Theme from patch</option>
+          </select>
+          <button id="copySvgBtn" class="secondary">Copy as PNG</button>
           <button id="saveSvgBtn" class="secondary">Save SVG</button>
         </div>
       </div>
@@ -285,7 +297,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/js-yaml@4.1.0/dist/js-yaml.min.js"></script>
   <script type="module">
-    import { generateSVGFromConfig } from '../dist/index.mjs';
+    import { generateSVGFromConfig, THEMES } from '../dist/index.mjs';
 
     const editor = document.getElementById('yamlEditor');
     const output = document.getElementById('output');
@@ -297,6 +309,11 @@
     const saveModuleBtn = document.getElementById('saveModuleBtn');
     const saveSvgBtn = document.getElementById('saveSvgBtn');
     const copySvgBtn = document.getElementById('copySvgBtn');
+    const themeSelect = document.getElementById('themeSelect');
+    Object.keys(THEMES).forEach(name => themeSelect.add(new Option(name, name)));
+    themeSelect.addEventListener('change', () => render());
+    // The picker wins over the patch's own theme
+    const themeOptions = () => (themeSelect.value ? { theme: themeSelect.value } : {});
     const moduleLibrary = document.getElementById('moduleLibrary');
 
     let libraryModules = [];  // User-loaded library
@@ -377,14 +394,14 @@
           
           // If we added definitions, use the config object directly
           if (modified) {
-            const svg = generateSVGFromConfig(config);
+            const svg = generateSVGFromConfig(config, themeOptions());
             currentSvg = svg;
             output.innerHTML = svg;
             return;
           }
         }
         
-        const svg = generateSVGFromConfig(config);
+        const svg = generateSVGFromConfig(config, themeOptions());
         currentSvg = svg;
         output.innerHTML = svg;
       } catch (error) {

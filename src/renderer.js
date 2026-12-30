@@ -1,8 +1,12 @@
 import { parseConfig } from './parser.js';
 import { routeCables, roundedPath, labelSpot } from './router.js';
 import { arrangeModule, readKnob } from './module-layout.js';
+import { resolveTheme } from './themes.js';
+import { COMPONENTS, KNOB_START, KNOB_SWEEP, escapeXml, tagWidth } from './components.js';
 
+// The theme adds colours, fonts and the components that draw each part
 export const DEFAULT_OPTIONS = {
+  theme: 'light',
   moduleWidth: 120,
   moduleHeight: 250,
   portRadius: 5,
@@ -13,18 +17,9 @@ export const DEFAULT_OPTIONS = {
   compactKnobRadius: 11,
   compactPortSpacing: 18,
   padding: 20,
-  backgroundColor: '#f5f5f5',
-  moduleColor: '#e0e0e0',
-  portColor: '#555',
-  groupColor: '#cfcfcf',
-  strokeWidth: 2,
   routing: 'avoid', // 'avoid' goes around modules, 'curve' draws straight across
   numberCables: false // number cables 1, 2, 3... when they have no number
 };
-
-// Knobs turn 300 degrees: 0 points to 7 o'clock, 0.5 to 12 and 1 to 5
-const KNOB_START = -150;
-const KNOB_SWEEP = 300;
 
 // Space around and between the sections of a grouped module
 const GROUP_PADDING = 20;
@@ -43,7 +38,11 @@ const CABLE_MARGIN = 10; // between a group's frame and the cables inside it
  */
 export function renderPatch(config, options = {}) {
   const validated = parseConfig(config);
-  const opts = { ...DEFAULT_OPTIONS, ...validated.options, ...options };
+  const chosen = { ...DEFAULT_OPTIONS, ...validated.options, ...options };
+  const opts = { ...resolveTheme(chosen.theme), ...chosen };
+  const components = { ...COMPONENTS, ...opts.components };
+  const draw = (component, props) => elements.push(components[component](props, opts));
+  const connected = new Set(validated.connections.flatMap(({ from, to }) => [from, to]));
   const { boxes, groups } = layout(validated.modules, validated.connections, opts);
 
   const elements = [];
@@ -67,9 +66,7 @@ export function renderPatch(config, options = {}) {
 
   // Render title if present
   if (validated.title) {
-    elements.push(
-      `<text x="${opts.padding}" y="${opts.padding + 20}" text-anchor="start" font-family="Arial" font-size="18" font-weight="bold" fill="#333">${escapeXml(validated.title)}</text>`
-    );
+    draw('title', { text: validated.title, x: opts.padding, y: opts.padding + 20 });
   }
 
   // Where each group's frame is on the canvas
@@ -78,95 +75,57 @@ export function renderPatch(config, options = {}) {
   }]));
 
   // Render the frames of grouped modules
-  groups.forEach(group => {
-    const x = group.x + opts.padding;
-    const y = group.y + topPadding;
-    elements.push(
-      `<rect x="${x}" y="${y}" width="${group.width}" height="${group.height}" ` +
-      `fill="${opts.groupColor}" stroke="#333" stroke-width="${opts.strokeWidth}" rx="8"/>`
-    );
-    elements.push(
-      `<text x="${x + GROUP_PADDING}" y="${y + 23}" font-family="Arial" font-size="16" font-weight="bold">${escapeXml(group.name)}</text>`
-    );
-  });
+  groups.forEach(({ name }) => draw('group', { name, ...frames.get(name) }));
 
   // Render modules and sections
   boxes.forEach(({ module, key, group, content, x, y, width: moduleWidth, height: moduleHeight }) => {
     const moduleX = x + opts.padding;
     const moduleY = y + topPadding;
 
-    // Module background
-    elements.push(
-      `<rect x="${moduleX}" y="${moduleY}" width="${moduleWidth}" height="${moduleHeight}" ` +
-      `fill="${opts.moduleColor}" stroke="#333" stroke-width="${opts.strokeWidth}" rx="5"/>`
-    );
-
-    // Module name
-    elements.push(
-      `<text x="${moduleX + moduleWidth / 2}" y="${moduleY + 20}" ` +
-      `text-anchor="middle" font-family="Arial" font-size="14" font-weight="bold">${escapeXml(module.name)}</text>`
-    );
-
-    // Render inputs (left side)
-    module.inputs.forEach((input, i) => {
-      const portX = moduleX;
-      const portY = moduleY + content.portY(i);
-      portPositions.set(`${key}:${input}`, { x: portX, y: portY, side: -1, group: frames.get(group) });
-
-      elements.push(
-        `<circle cx="${portX}" cy="${portY}" r="${opts.portRadius}" fill="${opts.portColor}"/>`
-      );
-      elements.push(
-        `<text x="${portX + 12}" y="${portY + 4}" font-family="Arial" font-size="10">${escapeXml(input)}</text>`
-      );
+    draw('module', {
+      name: module.name,
+      type: module.type,
+      x: moduleX,
+      y: moduleY,
+      width: moduleWidth,
+      height: moduleHeight,
+      grouped: group !== undefined
     });
 
-    // Render outputs (right side)
-    module.outputs.forEach((output, i) => {
-      const portX = moduleX + moduleWidth;
+    // Inputs go down the left side and outputs down the right
+    const drawPorts = (names, kind, portX, side) => names.forEach((name, i) => {
       const portY = moduleY + content.portY(i);
-      portPositions.set(`${key}:${output}`, { x: portX, y: portY, side: 1, group: frames.get(group) });
-
-      elements.push(
-        `<circle cx="${portX}" cy="${portY}" r="${opts.portRadius}" fill="${opts.portColor}"/>`
-      );
-      elements.push(
-        `<text x="${portX - 12}" y="${portY + 4}" text-anchor="end" font-family="Arial" font-size="10">${escapeXml(output)}</text>`
-      );
+      const portKey = `${key}:${name}`;
+      portPositions.set(portKey, { x: portX, y: portY, side, group: frames.get(group) });
+      draw('port', { name, kind, connected: connected.has(portKey), x: portX, y: portY });
     });
+    drawPorts(module.inputs, 'input', moduleX, -1);
+    drawPorts(module.outputs, 'output', moduleX + moduleWidth, 1);
 
-    content.controls.forEach(control =>
-      elements.push(...renderControl(control, moduleX + control.x, moduleY + control.y)));
-
-    // Render labels
-    content.labels.forEach(({ label: field, x: labelX, y: labelY, width: fieldWidth, height: fieldHeight }) => {
-      const fieldX = moduleX + labelX;
-      const fieldY = moduleY + labelY;
-
-      // Background rectangle
-      elements.push(
-        `<rect x="${fieldX}" y="${fieldY}" width="${fieldWidth}" height="${fieldHeight}" fill="#f0f0f0" stroke="#999" stroke-width="1" rx="2"/>`
-      );
-
-      // Render text - split by newlines
-      const lines = (field.text || '').split('\n');
-      const fontSize = 9;
-      const lineHeight = 11;
-      const startY = fieldY + fontSize + 2; // Padding from top
-
-      lines.forEach((line, i) => {
-        elements.push(
-          `<text x="${fieldX + 4}" y="${startY + i * lineHeight}" font-family="Arial" font-size="${fontSize}" fill="#333">${escapeXml(line)}</text>`
-        );
+    content.controls.forEach(({ knob, kind, radius, valueWidth, x: controlX, y: controlY }) => {
+      const { value, text } = readKnob(knob);
+      draw(kind, {
+        name: knob.name,
+        text,
+        value,
+        angle: KNOB_START + value * KNOB_SWEEP,
+        // An attenuverter always goes both ways
+        bipolar: kind === 'attenuator' || Boolean(knob.bipolar),
+        radius,
+        width: valueWidth,
+        x: moduleX + controlX,
+        y: moduleY + controlY
       });
-
-      // Field title (if specified)
-      if (field.title) {
-        elements.push(
-          `<text x="${fieldX + fieldWidth / 2}" y="${fieldY - 4}" text-anchor="middle" font-family="Arial" font-size="8" fill="#666">${escapeXml(field.title)}</text>`
-        );
-      }
     });
+
+    content.labels.forEach(({ label, x: labelX, y: labelY, width: labelWidth, height: labelHeight }) => draw('label', {
+      lines: String(label.text || '').split('\n'),
+      title: label.title,
+      x: moduleX + labelX,
+      y: moduleY + labelY,
+      width: labelWidth,
+      height: labelHeight
+    }));
   });
 
   // Look up both ends of every connection
@@ -186,7 +145,8 @@ export function renderPatch(config, options = {}) {
       fromKey: conn.from,
       toKey: conn.to,
       connection: conn,
-      color: escapeXml(conn.color),
+      color: escapeXml(opts.cableColors[conn.color] ?? conn.color),
+      dash: opts.cableDashes[conn.color],
       label: conn.label,
       number: conn.number ?? (opts.numberCables ? index + 1 : undefined)
     });
@@ -222,22 +182,18 @@ export function renderPatch(config, options = {}) {
   height = Math.max(height, lowest + opts.padding);
 
   // Render connections
-  cables.forEach((cable, i) => {
-    const { from, to, color } = cable;
-    if (routes[i]) {
-      const path = roundedPath(routes[i]);
-      // The pale edge separates cables where they cross
-      elements.push(
-        `<path d="${path}" fill="none" stroke="#fff" stroke-width="5" opacity="0.8"/>`,
-        `<path d="${path}" fill="none" stroke="${color}" stroke-width="2"/>`
-      );
-    } else {
-      const midX = (from.x + to.x) / 2;
-      const path = `M ${from.x} ${from.y} Q ${midX} ${from.y}, ${midX} ${(from.y + to.y) / 2} T ${to.x} ${to.y}`;
-      elements.push(
-        `<path d="${path}" fill="none" stroke="${color}" stroke-width="2" opacity="0.7"/>`
-      );
-    }
+  cables.forEach(({ from, to, color, dash }, i) => {
+    const midX = (from.x + to.x) / 2;
+    draw('cable', {
+      path: routes[i]
+        ? roundedPath(routes[i])
+        : `M ${from.x} ${from.y} Q ${midX} ${from.y}, ${midX} ${(from.y + to.y) / 2} T ${to.x} ${to.y}`,
+      routed: Boolean(routes[i]),
+      color,
+      dash,
+      from: { x: from.x, y: from.y },
+      to: { x: to.x, y: to.y }
+    });
   });
 
   // Labels go on top of every cable. One that doesn't fit is left out when the
@@ -249,8 +205,8 @@ export function renderPatch(config, options = {}) {
     const spot = routes[i]
       ? labelSpot(routes[i], routes.filter((route, k) => route && k !== i))
       : { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2, room: Infinity };
-    if (spot.room < tagWidth(text) && cable.number !== undefined) return;
-    elements.push(tag(spot.x, spot.y, text, cable.color));
+    if (spot.room < tagWidth(text, opts) && cable.number !== undefined) return;
+    draw('tag', { text, color: cable.color, width: tagWidth(text, opts), x: spot.x, y: spot.y });
   });
 
   const portNumbers = new Map();
@@ -262,68 +218,16 @@ export function renderPatch(config, options = {}) {
     });
   });
   portNumbers.forEach(({ port, color, numbers }) => {
-    elements.push(tag(port.x, port.y, [...numbers].join(','), color));
+    const text = [...numbers].join(',');
+    draw('tag', { text, color, width: tagWidth(text, opts), x: port.x, y: port.y });
   });
 
   // Build final SVG
+  const defs = components.defs({ width, height }, opts);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
-  <rect width="100%" height="100%" fill="${opts.backgroundColor}"/>
+  ${defs ? `<defs>${defs}</defs>\n  ` : ''}${components.background({ width, height }, opts)}
   ${elements.join('\n  ')}
 </svg>`;
-}
-
-/** Draw one knob, attenuator or value box centred on x, y */
-function renderControl({ knob, kind, radius, valueWidth }, x, y) {
-  const { value, text } = readKnob(knob);
-  const small = kind === 'attenuator';
-  const ringRadius = radius + (small ? 2.5 : 3);
-  const elements = [];
-  const write = (content, tx, ty, size, color, anchor = 'middle') => elements.push(
-    `<text x="${tx}" y="${ty}" text-anchor="${anchor}" font-family="Arial" font-size="${size}"${color ? ` fill="${color}"` : ''}>${escapeXml(content)}</text>`
-  );
-
-  if (kind === 'box') {
-    // A switch or menu: the pointer's angle would mean nothing
-    elements.push(
-      `<rect x="${x - valueWidth / 2}" y="${y - 9}" width="${valueWidth}" height="18" rx="3" fill="#fff" stroke="#333" stroke-width="1.5"/>`
-    );
-    write(text, x, y + 3.2, 9);
-    write(knob.name, x, y + radius + 12, 9);
-    return elements;
-  }
-
-  elements.push(
-    `<circle cx="${x}" cy="${y}" r="${radius}" fill="#fff" stroke="#333" stroke-width="${small ? 1.5 : 2}"/>`
-  );
-
-  // Full travel in grey, then the knob's value over it. A knob that goes both
-  // ways fills from the middle.
-  const angle = KNOB_START + value * KNOB_SWEEP;
-  const from = small || knob.bipolar ? 0 : KNOB_START;
-  elements.push(
-    `<path d="${arcPath(x, y, ringRadius, KNOB_START, KNOB_START + KNOB_SWEEP)}" ` +
-    `fill="none" stroke="#bbb" stroke-width="${small ? 1 : 1.5}"/>`
-  );
-  if (angle !== from) {
-    elements.push(
-      `<path d="${arcPath(x, y, ringRadius, Math.min(from, angle), Math.max(from, angle))}" ` +
-      `fill="none" stroke="#4CAF50" stroke-width="${small ? 2 : 3}" stroke-linecap="round"/>`
-    );
-  }
-
-  // Indicator line points to the end of the ring
-  const tip = onCircle(x, y, radius - (small ? 1 : 3), angle);
-  elements.push(
-    `<line x1="${x}" y1="${y}" x2="${tip.x}" y2="${tip.y}" stroke="#333" stroke-width="${small ? 1.5 : 2}"/>`
-  );
-
-  if (small) {
-    write(text, x + ringRadius + 3, y + 3, 8, '#666', 'start');
-  } else {
-    write(text, x, y - ringRadius - 4, 9, '#666');
-    write(knob.name, x, y + radius + 12, 9);
-  }
-  return elements;
 }
 
 /**
@@ -549,42 +453,4 @@ function groupLayout(module, connections, size, opts) {
     routes.forEach((route, conn) => routes.set(conn, route.map(p => ({ x: p.x + growLeft, y: p.y }))));
   }
   return result;
-}
-
-/** Point on a circle; degrees run clockwise from 12 o'clock */
-function onCircle(cx, cy, radius, degrees) {
-  const radians = (degrees * Math.PI) / 180;
-  return { x: cx + Math.sin(radians) * radius, y: cy - Math.cos(radians) * radius };
-}
-
-function arcPath(cx, cy, radius, startDegrees, endDegrees) {
-  const start = onCircle(cx, cy, radius, startDegrees);
-  const end = onCircle(cx, cy, radius, endDegrees);
-  const largeArc = endDegrees - startDegrees > 180 ? 1 : 0;
-  return `M ${start.x} ${start.y} A ${radius} ${radius} 0 ${largeArc} 1 ${end.x} ${end.y}`;
-}
-
-function tagWidth(text) {
-  return Math.max(14, String(text).length * 5 + 8);
-}
-
-/** Small rounded tag in a cable's colour */
-function tag(x, y, text, color) {
-  const width = tagWidth(text);
-  return `<rect x="${x - width / 2}" y="${y - 7}" width="${width}" height="14" rx="7" fill="#fff" stroke="${color}" stroke-width="1.5"/>` +
-    `<text x="${x}" y="${y + 3.2}" text-anchor="middle" font-family="Arial" font-size="9" fill="#222">${escapeXml(text)}</text>`;
-}
-
-/**
- * Escape XML special characters
- * @param {string} str - String to escape
- * @returns {string} Escaped string
- */
-function escapeXml(str) {
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
 }
