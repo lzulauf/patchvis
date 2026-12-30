@@ -42,6 +42,71 @@ test('cables from different ports never run on top of each other', () => {
   }
 });
 
+test('cables stay out of groups they do not connect to, and inside their own', () => {
+  const box = (name, x, y, extra) => ({ name, width: 100, height: 100, position: { x, y }, ...extra });
+  const config = {
+    modules: [
+      box('A', 0, 60, { outputs: ['out'] }),
+      {
+        name: 'G',
+        position: { x: 200, y: 0 },
+        sections: ['one', 'two'].map(name => ({ name, width: 100, height: 100, inputs: ['in'], outputs: ['out'] }))
+      },
+      box('B', 440, 60, { inputs: ['in'] })
+    ],
+    connections: [
+      { from: 'A:out', to: 'B:in', color: 'red' },
+      { from: 'G/one:out', to: 'G/two:in', color: 'gray' }
+    ]
+  };
+  const svg = generateSVGFromConfig(config);
+  const [, x, y, w, h] = svg.match(/<rect x="(\d+)" y="(\d+)" width="(\d+)" height="(\d+)" fill="#cfcfcf"/).map(Number);
+  const cable = color => {
+    const [, d] = svg.match(new RegExp(`<path d="([^"]+)" fill="none" stroke="${color}"`));
+    return [...d.matchAll(/([\d.]+) ([\d.]+)/g)].map(m => [Number(m[1]), Number(m[2])]);
+  };
+  const past = cable('red');
+  for (let i = 1; i < past.length; i++) {
+    const [[ax, ay], [bx, by]] = [past[i - 1], past[i]];
+    const clear = Math.max(ax, bx) <= x || Math.min(ax, bx) >= x + w || Math.max(ay, by) <= y || Math.min(ay, by) >= y + h;
+    assert.ok(clear, `red cable enters the group near ${ax},${ay}`);
+  }
+  for (const [px, py] of cable('gray')) {
+    assert.ok(px > x && px < x + w && py > y && py < y + h, `gray cable leaves the group at ${px},${py}`);
+  }
+});
+
+test('a group grows around its internal cables and moves its neighbours over', () => {
+  const section = name => ({ name, width: 100, height: 160, inputs: ['a', 'b', 'c', 'd'], outputs: ['a', 'b', 'c', 'd'] });
+  const config = links => ({
+    modules: [
+      { name: 'G', position: { x: 0, y: 0 }, sections: ['one', 'two', 'three'].map(section) },
+      { name: 'Right', width: 100, height: 100, position: { x: 200, y: 0 } },
+      { name: 'Below', width: 100, height: 100, position: { x: 0, y: 700 } }
+    ],
+    connections: links.map(([from, to]) => ({ from: `G/${from}`, to: `G/${to}`, color: 'gray' }))
+  });
+  const rects = svg => [...svg.matchAll(/<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/g)]
+    .map(m => m.slice(1).map(Number));
+  const plain = rects(generateSVGFromConfig(config([['one:a', 'two:a']])));
+  const svg = generateSVGFromConfig(config([
+    ['one:a', 'two:a'], ['one:b', 'two:b'], ['one:c', 'two:c'], ['one:d', 'three:d'], ['three:a', 'one:a'], ['two:b', 'three:b']
+  ]));
+  const grown = rects(svg);
+  const [x, y, w, h] = grown[0];
+  assert.ok(w > plain[0][2], 'frame got wider');
+  const right = r => r[r.length - 2];
+  assert.equal(right(grown)[0] - right(plain)[0], w - plain[0][2], 'module on the right moved by the same amount');
+  assert.ok(right(grown)[0] >= x + w + 20);
+  const cables = [...svg.matchAll(/<path d="(M[^"]+)" fill="none" stroke="gray" stroke-width="2"\/>/g)];
+  assert.equal(cables.length, 6);
+  for (const [, d] of cables) {
+    for (const [, px, py] of d.matchAll(/([\d.]+) ([\d.]+)/g)) {
+      assert.ok(px > x && px < x + w && py > y && py < y + h, `cable leaves the group at ${px},${py}`);
+    }
+  }
+});
+
 test('a knob with a single position renders', () => {
   const svg = knob({ value: 0, positions: ['only'] });
   assert.doesNotMatch(svg, /NaN/);

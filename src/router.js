@@ -12,6 +12,8 @@ const STUB = 10; // straight run out of a port before the first turn
 const TURN_COST = 40;
 const CROSS_COST = 15;
 const OVERLAP_COST = 400;
+const FRAME_COST = 2; // extra per unit on the wrong side of a cable's own group
+const FRAME_CROSS_COST = 150; // each time a cable passes through its group's frame
 const LANE_GAP = 15; // parallel cables closer than this count as overlapping
 
 /** Minimal binary heap of [priority, value] pairs. */
@@ -75,30 +77,80 @@ function simplify(points) {
 
 /**
  * Route cables around obstacles.
- * @param {Array} cables - {from: {x, y, side}, to: {x, y, side}, fromKey, toKey};
- *   side is 1 for a port on a right edge and -1 for a left edge
+ * @param {Array} cables - {from, to, fromKey, toKey}; from and to are ports as
+ *   {x, y, side, group}, where side is 1 for a right edge and -1 for a left edge,
+ *   and group is the frame in `groups` that holds the port, if any
  * @param {Array} obstacles - {x, y, width, height} rectangles to avoid
  * @param {Object} bounds - {left, top, right, bottom} area cables may use
+ * @param {Array} groups - {x, y, width, height} group frames: solid for cables
+ *   that don't connect to something inside them
+ *   that don't connect to something inside them. A `growable` frame can still be
+ *   resized, so cables may cross it or run along it
+ * @param {Array} fixed - routes already settled, by cable index
  * @returns {Array} One list of {x, y} points per cable, or null if none fits
  */
-export function routeCables(cables, obstacles, bounds) {
+export function routeCables(cables, obstacles, bounds, groups = [], fixed = []) {
   const exit = port => ({ x: port.x + port.side * STUB, y: port.y });
   const exits = cables.flatMap(c => [exit(c.from), exit(c.to)]);
-  const xs = gridLines(bounds.left, bounds.right, exits.map(p => p.x));
-  const ys = gridLines(bounds.top, bounds.bottom, exits.map(p => p.y));
+  // Lines just outside every module, so narrow gaps between them stay usable
+  const solids = [...obstacles, ...groups];
+  const xs = gridLines(bounds.left, bounds.right, [
+    ...exits.map(p => p.x), ...solids.flatMap(o => [o.x - STUB, o.x + o.width + STUB])
+  ]);
+  const ys = gridLines(bounds.top, bounds.bottom, [
+    ...exits.map(p => p.y), ...solids.flatMap(o => [o.y - STUB, o.y + o.height + STUB])
+  ]);
   const cols = xs.length;
   const rows = ys.length;
   const xIndex = new Map(xs.map((v, i) => [v, i]));
   const yIndex = new Map(ys.map((v, i) => [v, i]));
 
-  const blocked = new Uint8Array(cols * rows);
-  for (const o of obstacles) {
+  function markCells(cells, o, margin) {
     for (let r = 0; r < rows; r++) {
-      if (ys[r] <= o.y - CLEARANCE || ys[r] >= o.y + o.height + CLEARANCE) continue;
+      if (ys[r] <= o.y - margin || ys[r] >= o.y + o.height + margin) continue;
       for (let c = 0; c < cols; c++) {
-        if (xs[c] > o.x - CLEARANCE && xs[c] < o.x + o.width + CLEARANCE) blocked[r * cols + c] = 1;
+        if (xs[c] > o.x - margin && xs[c] < o.x + o.width + margin) cells[r * cols + c] = 1;
       }
     }
+    return cells;
+  }
+
+  const solid = new Uint8Array(cols * rows);
+  obstacles.forEach(o => markCells(solid, o, CLEARANCE));
+  const inside = new Map(groups.map(g => [g, markCells(new Uint8Array(cols * rows), g, 0)]));
+
+  /** Cells this cable can't use: modules, plus groups it doesn't connect to. */
+  function blockedFor(cable) {
+    const cells = solid.slice();
+    groups.forEach(g => {
+      if (g !== cable.from.group && g !== cable.to.group) markCells(cells, g, CLEARANCE);
+    });
+    return cells;
+  }
+
+  /**
+   * Keep a cable within its group when both ends are in it, and take the short
+   * way in or out when only one is. Never run along the frame itself.
+   */
+  function frameCost(a, b, cell, previousCell, cable) {
+    const horizontal = a.y === b.y;
+    const length = Math.abs(b.x - a.x) + Math.abs(b.y - a.y);
+    const internal = cable.from.group === cable.to.group;
+    let cost = 0;
+    for (const g of new Set([cable.from.group, cable.to.group])) {
+      if (!g) continue;
+      if (Boolean(inside.get(g)[cell]) !== internal) cost += length * FRAME_COST;
+      if (g.growable) continue;
+      if (inside.get(g)[cell] !== inside.get(g)[previousCell]) cost += FRAME_CROSS_COST;
+      const at = horizontal ? a.y : a.x;
+      const edges = horizontal ? [g.y, g.y + g.height] : [g.x, g.x + g.width];
+      const [min, max] = horizontal ? [g.x, g.x + g.width] : [g.y, g.y + g.height];
+      const low = horizontal ? Math.min(a.x, b.x) : Math.min(a.y, b.y);
+      if (low < max && low + length > min && edges.some(e => Math.abs(e - at) < CLEARANCE)) {
+        cost += OVERLAP_COST;
+      }
+    }
+    return cost;
   }
 
   const placed = []; // {horizontal, at, min, max, cable}
@@ -121,7 +173,7 @@ export function routeCables(cables, obstacles, bounds) {
     return cost;
   }
 
-  function search(cable) {
+  function search(cable, blocked) {
     const start = exit(cable.from);
     const goal = exit(cable.to);
     const sc = xIndex.get(start.x);
@@ -177,7 +229,7 @@ export function routeCables(cables, obstacles, bounds) {
         const from = { x: xs[c], y: ys[r] };
         const to = { x: xs[nc], y: ys[nr] };
         const cost = best[state] + Math.abs(to.x - from.x) + Math.abs(to.y - from.y) +
-          trafficCost(from, to, cable);
+          trafficCost(from, to, cable) + frameCost(from, to, next, cell, cable);
         const nextState = next * 2 + direction;
         if (cost < best[nextState]) {
           best[nextState] = cost;
@@ -194,15 +246,7 @@ export function routeCables(cables, obstacles, bounds) {
   const order = cables.map((_, i) => i).sort((a, b) => span(cables[a]) - span(cables[b]));
   const routes = new Array(cables.length).fill(null);
 
-  for (const i of order) {
-    const cable = cables[i];
-    const middle = search(cable);
-    if (!middle) continue;
-    const points = simplify([
-      { x: cable.from.x, y: cable.from.y },
-      ...middle,
-      { x: cable.to.x, y: cable.to.y }
-    ]);
+  function place(i, points) {
     routes[i] = points;
     for (let k = 1; k < points.length; k++) {
       const a = points[k - 1];
@@ -213,9 +257,24 @@ export function routeCables(cables, obstacles, bounds) {
         at: horizontal ? a.y : a.x,
         min: horizontal ? Math.min(a.x, b.x) : Math.min(a.y, b.y),
         max: horizontal ? Math.max(a.x, b.x) : Math.max(a.y, b.y),
-        cable
+        cable: cables[i]
       });
     }
+  }
+
+  fixed.forEach((points, i) => points && place(i, points));
+
+  for (const i of order) {
+    if (routes[i]) continue;
+    const cable = cables[i];
+    // If a group closes off every way round, going through it beats no route
+    const middle = search(cable, blockedFor(cable)) || search(cable, solid);
+    if (!middle) continue;
+    place(i, simplify([
+      { x: cable.from.x, y: cable.from.y },
+      ...middle,
+      { x: cable.to.x, y: cable.to.y }
+    ]));
   }
   return routes;
 }

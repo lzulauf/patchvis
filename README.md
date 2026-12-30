@@ -132,6 +132,10 @@ A module with `sections` draws one frame around several parts, such as the
 channels of a quad VCA. A section takes the same settings as a module. Without
 a `position`, sections fill a grid that is `columns` wide (default 1).
 
+Cables between two sections stay inside the frame. If they need more room, the
+frame grows and modules to its right or below it move over to match. Other
+cables go around the frame unless they connect to something inside it.
+
 ```yaml
 modules:
   - name: Veils

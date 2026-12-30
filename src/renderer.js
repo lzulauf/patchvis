@@ -26,6 +26,7 @@ const KNOB_SWEEP = 300;
 const GROUP_PADDING = 20;
 const GROUP_HEADER = 34;
 const SECTION_GAP = 40;
+const CABLE_MARGIN = 10; // between a group's frame and the cables inside it
 
 /**
  * Render a complete patch configuration as SVG
@@ -36,7 +37,7 @@ const SECTION_GAP = 40;
 export function renderPatch(config, options = {}) {
   const validated = parseConfig(config);
   const opts = { ...DEFAULT_OPTIONS, ...validated.options, ...options };
-  const { boxes, groups } = layout(validated.modules, opts);
+  const { boxes, groups } = layout(validated.modules, validated.connections, opts);
 
   const elements = [];
   const portPositions = new Map();
@@ -64,6 +65,11 @@ export function renderPatch(config, options = {}) {
     );
   }
 
+  // Where each group's frame is on the canvas
+  const frames = new Map(groups.map(group => [group.name, {
+    x: group.x + opts.padding, y: group.y + topPadding, width: group.width, height: group.height
+  }]));
+
   // Render the frames of grouped modules
   groups.forEach(group => {
     const x = group.x + opts.padding;
@@ -78,7 +84,7 @@ export function renderPatch(config, options = {}) {
   });
 
   // Render modules and sections
-  boxes.forEach(({ module, key, x, y, width: moduleWidth, height: moduleHeight }) => {
+  boxes.forEach(({ module, key, group, x, y, width: moduleWidth, height: moduleHeight }) => {
     const moduleX = x + opts.padding;
     const moduleY = y + topPadding;
 
@@ -97,8 +103,8 @@ export function renderPatch(config, options = {}) {
     // Render inputs (left side)
     module.inputs.forEach((input, i) => {
       const portX = moduleX;
-      const portY = moduleY + 40 + i * opts.portSpacing;
-      portPositions.set(`${key}:${input}`, { x: portX, y: portY, side: -1 });
+      const portY = moduleY + portOffset(i, opts);
+      portPositions.set(`${key}:${input}`, { x: portX, y: portY, side: -1, group: frames.get(group) });
 
       elements.push(
         `<circle cx="${portX}" cy="${portY}" r="${opts.portRadius}" fill="${opts.portColor}"/>`
@@ -111,8 +117,8 @@ export function renderPatch(config, options = {}) {
     // Render outputs (right side)
     module.outputs.forEach((output, i) => {
       const portX = moduleX + moduleWidth;
-      const portY = moduleY + 40 + i * opts.portSpacing;
-      portPositions.set(`${key}:${output}`, { x: portX, y: portY, side: 1 });
+      const portY = moduleY + portOffset(i, opts);
+      portPositions.set(`${key}:${output}`, { x: portX, y: portY, side: 1, group: frames.get(group) });
 
       elements.push(
         `<circle cx="${portX}" cy="${portY}" r="${opts.portRadius}" fill="${opts.portColor}"/>`
@@ -261,14 +267,15 @@ export function renderPatch(config, options = {}) {
       to,
       fromKey: conn.from,
       toKey: conn.to,
+      connection: conn,
       color: escapeXml(conn.color),
       label: conn.label,
       number: conn.number ?? (opts.numberCables ? index + 1 : undefined)
     });
   });
 
-  // Cables may run anywhere below the title except through a module or a
-  // group's name
+  // Cables may run anywhere below the title except through a module, a group
+  // they don't connect to, or a group's name
   const routes = opts.routing === 'avoid'
     ? routeCables(
       cables,
@@ -281,7 +288,16 @@ export function renderPatch(config, options = {}) {
         }))
       ],
       // Spare lanes below the modules, in case the gaps between them fill up
-      { left: 5, top: titleHeight + 5, right: width - 5, bottom: height + cables.length * opts.portSpacing }
+      { left: 5, top: titleHeight + 5, right: width - 5, bottom: height + cables.length * opts.portSpacing },
+      [...frames.values()],
+      // The layout already settled cables within a group
+      cables.map(({ connection }) => {
+        for (const group of groups) {
+          const route = group.routes.get(connection);
+          if (route) return route.map(p => ({ x: p.x + opts.padding, y: p.y + topPadding }));
+        }
+        return null;
+      })
     )
     : cables.map(() => null);
   const lowest = Math.max(0, ...routes.flatMap(route => (route || []).map(point => point.y)));
@@ -338,61 +354,125 @@ export function renderPatch(config, options = {}) {
 </svg>`;
 }
 
+/** How far below a module's top edge its nth input or output sits */
+function portOffset(i, opts) {
+  return 40 + i * opts.portSpacing;
+}
+
 /**
- * Work out where every module, section and group frame goes
+ * Work out where every module, section and group frame goes.
+ *
+ * Runs in one pass: a group's internal cables depend only on its own sections,
+ * so they are routed first, the frame is sized to hold them, and whatever is to
+ * the right of or below a group that grew moves over by the same amount.
  * @param {Array} modules - Parsed modules
+ * @param {Array} connections - Parsed connections
  * @param {Object} opts - Rendering options
  * @returns {Object} boxes (things with ports and knobs) and groups (frames)
  */
-function layout(modules, opts) {
+function layout(modules, connections, opts) {
+  const size = m => ({
+    width: m.width || opts.moduleWidth,
+    height: m.height || opts.moduleHeight
+  });
+  const items = modules.map(module => ({
+    module,
+    x: module.position.x || 0,
+    y: module.position.y || 0,
+    ...(module.sections ? groupLayout(module, connections, size, opts) : { ...size(module), growX: 0, growY: 0 })
+  }));
+
+  // Room taken by groups that grew, measured from the positions as written
+  const shifted = items.map(item => {
+    let { x, y } = item;
+    items.forEach(other => {
+      if (item.x >= other.x + other.width - other.growX) x += other.growX;
+      if (item.y >= other.y + other.height - other.growY) y += other.growY;
+    });
+    return { ...item, x, y };
+  });
+
   const boxes = [];
   const groups = [];
-
-  modules.forEach(module => {
-    const x = module.position.x || 0;
-    const y = module.position.y || 0;
-    const size = m => ({
-      width: m.width || opts.moduleWidth,
-      height: m.height || opts.moduleHeight
-    });
-
-    if (!module.sections) {
-      boxes.push({ module, key: module.name, x, y, ...size(module) });
+  shifted.forEach(({ module, x, y, width, height, sections, routes }) => {
+    if (!sections) {
+      boxes.push({ module, key: module.name, x, y, width, height });
       return;
     }
-
-    // Sections without a position fill a grid, left to right and then down
-    const columns = module.columns || 1;
-    const cellWidth = Math.max(0, ...module.sections.map(s => size(s).width)) + SECTION_GAP;
-    const cellHeight = Math.max(0, ...module.sections.map(s => size(s).height)) + SECTION_GAP / 2;
-    let right = 0;
-    let bottom = 0;
-    module.sections.forEach((section, i) => {
-      const at = section.position || {
-        x: (i % columns) * cellWidth,
-        y: Math.floor(i / columns) * cellHeight
-      };
-      const box = {
-        module: section,
-        key: `${module.name}/${section.name}`,
-        x: x + GROUP_PADDING + (at.x || 0),
-        y: y + GROUP_HEADER + (at.y || 0),
-        ...size(section)
-      };
-      boxes.push(box);
-      right = Math.max(right, box.x + box.width - x);
-      bottom = Math.max(bottom, box.y + box.height - y);
-    });
+    sections.forEach(section => boxes.push({ ...section, group: module.name, x: section.x + x, y: section.y + y }));
     groups.push({
       name: module.name,
       x,
       y,
-      width: module.width || right + GROUP_PADDING,
-      height: module.height || bottom + GROUP_PADDING
+      width,
+      height,
+      routes: new Map([...routes].map(([conn, points]) => [conn, points.map(p => ({ x: p.x + x, y: p.y + y }))]))
     });
   });
-
   return { boxes, groups };
+}
+
+/**
+ * Place a group's sections and internal cables, relative to its frame's corner
+ * @returns {Object} sections, routes (by connection), width, height, and growX
+ *   and growY: how much bigger the cables made the frame
+ */
+function groupLayout(module, connections, size, opts) {
+  // Sections without a position fill a grid, left to right and then down
+  const columns = module.columns || 1;
+  const cellWidth = Math.max(0, ...module.sections.map(s => size(s).width)) + SECTION_GAP;
+  const cellHeight = Math.max(0, ...module.sections.map(s => size(s).height)) + SECTION_GAP / 2;
+  const sections = module.sections.map((section, i) => {
+    const at = section.position || {
+      x: (i % columns) * cellWidth,
+      y: Math.floor(i / columns) * cellHeight
+    };
+    return {
+      module: section,
+      key: `${module.name}/${section.name}`,
+      x: GROUP_PADDING + (at.x || 0),
+      y: GROUP_HEADER + (at.y || 0),
+      ...size(section)
+    };
+  });
+  const width = module.width || Math.max(0, ...sections.map(s => s.x + s.width)) + GROUP_PADDING;
+  const height = module.height || Math.max(0, ...sections.map(s => s.y + s.height)) + GROUP_PADDING;
+  const routes = new Map();
+  const result = { sections, routes, width, height, growX: 0, growY: 0 };
+  if (opts.routing !== 'avoid') return result;
+
+  const frame = { x: 0, y: 0, width, height, growable: true };
+  const ports = new Map();
+  sections.forEach(({ module: section, key, x, y, width: sectionWidth }) => {
+    section.inputs.forEach((name, i) =>
+      ports.set(`${key}:${name}`, { x, y: y + portOffset(i, opts), side: -1, group: frame }));
+    section.outputs.forEach((name, i) =>
+      ports.set(`${key}:${name}`, { x: x + sectionWidth, y: y + portOffset(i, opts), side: 1, group: frame }));
+  });
+  const internal = connections.filter(conn => ports.has(conn.from) && ports.has(conn.to));
+  const room = GROUP_PADDING * (internal.length + 1);
+  routeCables(
+    internal.map(conn => ({
+      from: ports.get(conn.from), to: ports.get(conn.to), fromKey: conn.from, toKey: conn.to
+    })),
+    sections,
+    { left: -room, top: GROUP_HEADER, right: width + room, bottom: height + room },
+    [frame]
+  ).forEach((points, i) => points && routes.set(internal[i], points));
+
+  // Grow the frame around any cable that needed more room
+  const points = [...routes.values()].flat();
+  const growLeft = Math.max(0, ...points.map(p => CABLE_MARGIN - p.x));
+  const growRight = Math.max(0, ...points.map(p => p.x + CABLE_MARGIN - width));
+  result.growX = growLeft + growRight;
+  result.growY = Math.max(0, ...points.map(p => p.y + CABLE_MARGIN - height));
+  result.width += result.growX;
+  result.height += result.growY;
+  if (growLeft) {
+    result.sections = sections.map(s => ({ ...s, x: s.x + growLeft }));
+    routes.forEach((route, conn) => routes.set(conn, route.map(p => ({ x: p.x + growLeft, y: p.y }))));
+  }
+  return result;
 }
 
 /** Point on a circle; degrees run clockwise from 12 o'clock */
