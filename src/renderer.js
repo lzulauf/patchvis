@@ -1,13 +1,17 @@
 import { parseConfig } from './parser.js';
 import { routeCables, roundedPath, labelSpot } from './router.js';
+import { arrangeModule, readKnob } from './module-layout.js';
 
-const DEFAULT_OPTIONS = {
+export const DEFAULT_OPTIONS = {
   moduleWidth: 120,
   moduleHeight: 250,
   portRadius: 5,
   knobRadius: 15,
   portSpacing: 20,
   knobSpacing: 30,
+  // Used by modules whose knobs and labels have no typed positions
+  compactKnobRadius: 11,
+  compactPortSpacing: 18,
   padding: 20,
   backgroundColor: '#f5f5f5',
   moduleColor: '#e0e0e0',
@@ -26,6 +30,9 @@ const KNOB_SWEEP = 300;
 const GROUP_PADDING = 20;
 const GROUP_HEADER = 34;
 const SECTION_GAP = 40;
+const COLUMN_LANE = 15; // room per cable between two columns of modules
+const COLUMN_GAP = 30;
+const ROW_GAP = 36;
 const CABLE_MARGIN = 10; // between a group's frame and the cables inside it
 
 /**
@@ -43,7 +50,7 @@ export function renderPatch(config, options = {}) {
   const portPositions = new Map();
 
   // Add extra padding at top if there's a title
-  const titleHeight = validated.title ? 40 : 0;
+  const titleHeight = validated.title ? 50 : 0;
   const topPadding = opts.padding + titleHeight;
 
   // Calculate canvas size
@@ -84,7 +91,7 @@ export function renderPatch(config, options = {}) {
   });
 
   // Render modules and sections
-  boxes.forEach(({ module, key, group, x, y, width: moduleWidth, height: moduleHeight }) => {
+  boxes.forEach(({ module, key, group, content, x, y, width: moduleWidth, height: moduleHeight }) => {
     const moduleX = x + opts.padding;
     const moduleY = y + topPadding;
 
@@ -103,7 +110,7 @@ export function renderPatch(config, options = {}) {
     // Render inputs (left side)
     module.inputs.forEach((input, i) => {
       const portX = moduleX;
-      const portY = moduleY + portOffset(i, opts);
+      const portY = moduleY + content.portY(i);
       portPositions.set(`${key}:${input}`, { x: portX, y: portY, side: -1, group: frames.get(group) });
 
       elements.push(
@@ -117,7 +124,7 @@ export function renderPatch(config, options = {}) {
     // Render outputs (right side)
     module.outputs.forEach((output, i) => {
       const portX = moduleX + moduleWidth;
-      const portY = moduleY + portOffset(i, opts);
+      const portY = moduleY + content.portY(i);
       portPositions.set(`${key}:${output}`, { x: portX, y: portY, side: 1, group: frames.get(group) });
 
       elements.push(
@@ -128,102 +135,13 @@ export function renderPatch(config, options = {}) {
       );
     });
 
-    // Render knobs
-    module.knobs.forEach((knob, i) => {
-      // Use custom position if provided, otherwise calculate default position
-      let knobX, knobY;
-      if (knob.position) {
-        knobX = moduleX + knob.position.x;
-        knobY = moduleY + knob.position.y;
-      } else {
-        knobX = moduleX + moduleWidth / 2 + (i - (module.knobs.length - 1) / 2) * opts.knobSpacing;
-        knobY = moduleY + moduleHeight - 40;
-      }
-
-      // Use custom radius if provided, otherwise use default
-      const knobRadius = knob.radius !== undefined ? knob.radius : opts.knobRadius;
-
-      // Knob circle
-      elements.push(
-        `<circle cx="${knobX}" cy="${knobY}" r="${knobRadius}" fill="#fff" stroke="#333" stroke-width="2"/>`
-      );
-
-      // Value ring and indicator
-      let value = knob.value !== undefined ? knob.value : 0.5;
-      let displayIndex;
-      
-      // For discrete positions: if value is an integer, treat as index; otherwise as 0-1 normalized
-      if (knob.positions && Array.isArray(knob.positions)) {
-        if (Number.isInteger(knob.value)) {
-          // Integer value >= 1 = direct index
-          displayIndex = knob.value;
-          value = knob.value / Math.max(1, knob.positions.length - 1); // Normalize for visual display
-        } else {
-          // Float value or 0 = normalized (0-1)
-          displayIndex = Math.round(value * (knob.positions.length - 1));
-        }
-      }
-      
-      value = Math.min(1, Math.max(0, value));
-      const angle = KNOB_START + value * KNOB_SWEEP;
-      const ringRadius = knobRadius + 3;
-
-      // Full travel in grey, then the knob's value over it
-      elements.push(
-        `<path d="${arcPath(knobX, knobY, ringRadius, KNOB_START, KNOB_START + KNOB_SWEEP)}" ` +
-        `fill="none" stroke="#bbb" stroke-width="1.5"/>`
-      );
-      if (value > 0) {
-        elements.push(
-          `<path d="${arcPath(knobX, knobY, ringRadius, KNOB_START, angle)}" ` +
-          `fill="none" stroke="#4CAF50" stroke-width="3" stroke-linecap="round"/>`
-        );
-      }
-
-      // Indicator line points to the end of the ring
-      const { x: indicatorX, y: indicatorY } = onCircle(knobX, knobY, knobRadius - 3, angle);
-
-      elements.push(
-        `<line x1="${knobX}" y1="${knobY}" x2="${indicatorX}" y2="${indicatorY}" stroke="#333" stroke-width="2"/>`
-      );
-
-      // Knob value above the halo
-      let valueText;
-      if (knob.display !== undefined) {
-        // Real-world value such as "55 Hz" or "2:00"
-        valueText = escapeXml(knob.display);
-      } else if (knob.positions && Array.isArray(knob.positions)) {
-        // Discrete positions: show the label of the selected position
-        valueText = escapeXml(knob.positions[displayIndex] ?? '');
-      } else {
-        // Continuous: show percentage
-        valueText = (value * 100).toFixed(0);
-      }
-      elements.push(
-        `<text x="${knobX}" y="${knobY - ringRadius - 4}" text-anchor="middle" font-family="Arial" font-size="9" fill="#666">${valueText}</text>`
-      );
-
-      // Knob label
-      elements.push(
-        `<text x="${knobX}" y="${knobY + knobRadius + 12}" text-anchor="middle" font-family="Arial" font-size="9">${escapeXml(knob.name)}</text>`
-      );
-    });
+    content.controls.forEach(control =>
+      elements.push(...renderControl(control, moduleX + control.x, moduleY + control.y)));
 
     // Render labels
-    (module.labels || []).forEach((field, i) => {
-      // Use custom position if provided, otherwise calculate default position
-      let fieldX, fieldY;
-      if (field.position) {
-        fieldX = moduleX + field.position.x;
-        fieldY = moduleY + field.position.y;
-      } else {
-        // Default: center horizontally, stack vertically below knobs
-        fieldX = moduleX + 10;
-        fieldY = moduleY + moduleHeight - 80 - (i * 30);
-      }
-
-      const fieldWidth = field.width || 100;
-      const fieldHeight = field.height || 20;
+    content.labels.forEach(({ label: field, x: labelX, y: labelY, width: fieldWidth, height: fieldHeight }) => {
+      const fieldX = moduleX + labelX;
+      const fieldY = moduleY + labelY;
 
       // Background rectangle
       elements.push(
@@ -354,9 +272,58 @@ export function renderPatch(config, options = {}) {
 </svg>`;
 }
 
-/** How far below a module's top edge its nth input or output sits */
-function portOffset(i, opts) {
-  return 40 + i * opts.portSpacing;
+/** Draw one knob, attenuator or value box centred on x, y */
+function renderControl({ knob, kind, radius, valueWidth }, x, y) {
+  const { value, text } = readKnob(knob);
+  const small = kind === 'attenuator';
+  const ringRadius = radius + (small ? 2.5 : 3);
+  const elements = [];
+  const write = (content, tx, ty, size, color, anchor = 'middle') => elements.push(
+    `<text x="${tx}" y="${ty}" text-anchor="${anchor}" font-family="Arial" font-size="${size}"${color ? ` fill="${color}"` : ''}>${escapeXml(content)}</text>`
+  );
+
+  if (kind === 'box') {
+    // A switch or menu: the pointer's angle would mean nothing
+    elements.push(
+      `<rect x="${x - valueWidth / 2}" y="${y - 9}" width="${valueWidth}" height="18" rx="3" fill="#fff" stroke="#333" stroke-width="1.5"/>`
+    );
+    write(text, x, y + 3.2, 9);
+    write(knob.name, x, y + radius + 12, 9);
+    return elements;
+  }
+
+  elements.push(
+    `<circle cx="${x}" cy="${y}" r="${radius}" fill="#fff" stroke="#333" stroke-width="${small ? 1.5 : 2}"/>`
+  );
+
+  // Full travel in grey, then the knob's value over it. A knob that goes both
+  // ways fills from the middle.
+  const angle = KNOB_START + value * KNOB_SWEEP;
+  const from = small || knob.bipolar ? 0 : KNOB_START;
+  elements.push(
+    `<path d="${arcPath(x, y, ringRadius, KNOB_START, KNOB_START + KNOB_SWEEP)}" ` +
+    `fill="none" stroke="#bbb" stroke-width="${small ? 1 : 1.5}"/>`
+  );
+  if (angle !== from) {
+    elements.push(
+      `<path d="${arcPath(x, y, ringRadius, Math.min(from, angle), Math.max(from, angle))}" ` +
+      `fill="none" stroke="#4CAF50" stroke-width="${small ? 2 : 3}" stroke-linecap="round"/>`
+    );
+  }
+
+  // Indicator line points to the end of the ring
+  const tip = onCircle(x, y, radius - (small ? 1 : 3), angle);
+  elements.push(
+    `<line x1="${x}" y1="${y}" x2="${tip.x}" y2="${tip.y}" stroke="#333" stroke-width="${small ? 1.5 : 2}"/>`
+  );
+
+  if (small) {
+    write(text, x + ringRadius + 3, y + 3, 8, '#666', 'start');
+  } else {
+    write(text, x, y - ringRadius - 4, 9, '#666');
+    write(knob.name, x, y + radius + 12, 9);
+  }
+  return elements;
 }
 
 /**
@@ -371,20 +338,23 @@ function portOffset(i, opts) {
  * @returns {Object} boxes (things with ports and knobs) and groups (frames)
  */
 function layout(modules, connections, opts) {
-  const size = m => ({
-    width: m.width || opts.moduleWidth,
-    height: m.height || opts.moduleHeight
-  });
+  const size = m => {
+    const content = arrangeModule(m, opts);
+    return { width: content.width, height: content.height, content };
+  };
   const items = modules.map(module => ({
     module,
     x: module.position.x || 0,
     y: module.position.y || 0,
     ...(module.sections ? groupLayout(module, connections, size, opts) : { ...size(module), growX: 0, growY: 0 })
   }));
+  placeColumns(items, connections);
 
   // Room taken by groups that grew, measured from the positions as written
   const shifted = items.map(item => {
     let { x, y } = item;
+    // Columns were placed with the final sizes
+    if (item.module.column !== undefined) return item;
     items.forEach(other => {
       if (item.x >= other.x + other.width - other.growX) x += other.growX;
       if (item.y >= other.y + other.height - other.growY) y += other.growY;
@@ -394,9 +364,9 @@ function layout(modules, connections, opts) {
 
   const boxes = [];
   const groups = [];
-  shifted.forEach(({ module, x, y, width, height, sections, routes }) => {
+  shifted.forEach(({ module, x, y, width, height, content, sections, routes }) => {
     if (!sections) {
-      boxes.push({ module, key: module.name, x, y, width, height });
+      boxes.push({ module, key: module.name, x, y, width, height, content });
       return;
     }
     sections.forEach(section => boxes.push({ ...section, group: module.name, x: section.x + x, y: section.y + y }));
@@ -413,26 +383,82 @@ function layout(modules, connections, opts) {
 }
 
 /**
+ * Place modules that have a `column`: each column stacks from the top, and the
+ * space between columns depends on how many cables start or end there
+ */
+function placeColumns(items, connections) {
+  const placed = items.filter(item => item.module.column !== undefined);
+  const columnOf = port => {
+    const item = placed.find(({ module }) =>
+      port.startsWith(`${module.name}:`) || (module.sections && port.startsWith(`${module.name}/`)));
+    return item && item.module.column;
+  };
+  const between = connections.filter(conn => columnOf(conn.from) !== undefined &&
+    columnOf(conn.to) !== undefined && conn.from.split(/[/:]/)[0] !== conn.to.split(/[/:]/)[0]);
+  const columns = [...new Set(placed.map(item => item.module.column))].sort((a, b) => a - b);
+  let x = 0;
+  columns.forEach((column, i) => {
+    const members = placed.filter(item => item.module.column === column);
+    let y = 0;
+    members.forEach(item => {
+      item.x = x;
+      item.y = y;
+      y += item.height + ROW_GAP;
+    });
+    // Each output on the left and input on the right needs about one lane
+    const ends = new Set(between.flatMap(({ from, to }) => [
+      ...(columnOf(from) === column ? [from] : []),
+      ...(columnOf(to) === columns[i + 1] && columnOf(from) !== column ? [to] : [])
+    ]));
+    x += Math.max(...members.map(item => item.width)) + COLUMN_GAP + ends.size * COLUMN_LANE;
+  });
+}
+
+/**
  * Place a group's sections and internal cables, relative to its frame's corner
  * @returns {Object} sections, routes (by connection), width, height, and growX
  *   and growY: how much bigger the cables made the frame
  */
 function groupLayout(module, connections, size, opts) {
-  // Sections without a position fill a grid, left to right and then down
+  const keys = new Set(module.sections.map(section => `${module.name}/${section.name}`));
+  const inGroup = port => keys.has(port.slice(0, port.lastIndexOf(':')));
+  const internal = connections.filter(conn => inGroup(conn.from) && inGroup(conn.to));
+
+  // Sections without a position fill a grid, left to right and then down. With
+  // rows given, each row packs its own sections instead of lining up columns.
   const columns = module.columns || 1;
-  const cellWidth = Math.max(0, ...module.sections.map(s => size(s).width)) + SECTION_GAP;
-  const cellHeight = Math.max(0, ...module.sections.map(s => size(s).height)) + SECTION_GAP / 2;
-  const sections = module.sections.map((section, i) => {
+  const packed = module.sections.some(section => section.row !== undefined);
+  const cells = module.sections.map((section, i) => ({
+    section,
+    ...size(section),
+    row: packed ? section.row ?? 1 : Math.floor(i / columns),
+    column: i % columns
+  }));
+  // Only internal cables need lanes between rows
+  const rowGap = internal.length ? SECTION_GAP / 2 : SECTION_GAP / 4;
+  const largest = (list, side) => Math.max(0, ...list.map(cell => cell[side]));
+  const rowTops = new Map();
+  let top = 0;
+  [...new Set(cells.map(cell => cell.row))].sort((a, b) => a - b).forEach(row => {
+    rowTops.set(row, top);
+    top += largest(cells.filter(cell => cell.row === row), 'height') + rowGap;
+  });
+  const sections = cells.map(({ section, row, column, width, height, content }, i) => {
+    const before = packed
+      ? cells.slice(0, i).filter(cell => cell.row === row).map(cell => cell.width)
+      : Array.from({ length: column }, (_, c) => largest(cells.filter(cell => cell.column === c), 'width'));
     const at = section.position || {
-      x: (i % columns) * cellWidth,
-      y: Math.floor(i / columns) * cellHeight
+      x: before.reduce((sum, cellWidth) => sum + cellWidth + SECTION_GAP, 0),
+      y: rowTops.get(row)
     };
     return {
       module: section,
       key: `${module.name}/${section.name}`,
       x: GROUP_PADDING + (at.x || 0),
       y: GROUP_HEADER + (at.y || 0),
-      ...size(section)
+      width,
+      height,
+      content
     };
   });
   const width = module.width || Math.max(0, ...sections.map(s => s.x + s.width)) + GROUP_PADDING;
@@ -443,22 +469,22 @@ function groupLayout(module, connections, size, opts) {
 
   const frame = { x: 0, y: 0, width, height, growable: true };
   const ports = new Map();
-  sections.forEach(({ module: section, key, x, y, width: sectionWidth }) => {
+  sections.forEach(({ module: section, key, x, y, width: sectionWidth, content }) => {
     section.inputs.forEach((name, i) =>
-      ports.set(`${key}:${name}`, { x, y: y + portOffset(i, opts), side: -1, group: frame }));
+      ports.set(`${key}:${name}`, { x, y: y + content.portY(i), side: -1, group: frame }));
     section.outputs.forEach((name, i) =>
-      ports.set(`${key}:${name}`, { x: x + sectionWidth, y: y + portOffset(i, opts), side: 1, group: frame }));
+      ports.set(`${key}:${name}`, { x: x + sectionWidth, y: y + content.portY(i), side: 1, group: frame }));
   });
-  const internal = connections.filter(conn => ports.has(conn.from) && ports.has(conn.to));
+  const routable = internal.filter(conn => ports.has(conn.from) && ports.has(conn.to));
   const room = GROUP_PADDING * (internal.length + 1);
   routeCables(
-    internal.map(conn => ({
+    routable.map(conn => ({
       from: ports.get(conn.from), to: ports.get(conn.to), fromKey: conn.from, toKey: conn.to
     })),
     sections,
     { left: -room, top: GROUP_HEADER, right: width + room, bottom: height + room },
     [frame]
-  ).forEach((points, i) => points && routes.set(internal[i], points));
+  ).forEach((points, i) => points && routes.set(routable[i], points));
 
   // Grow the frame around any cable that needed more room
   const points = [...routes.values()].flat();

@@ -34,7 +34,8 @@ export function parseConfig(config) {
         knobs: defConfig.knobs || [],
         labels: defConfig.labels || [],
         width: defConfig.width,
-        height: defConfig.height
+        height: defConfig.height,
+        knobRows: defConfig.knobRows
       };
     }
   }
@@ -68,12 +69,14 @@ export function parseConfig(config) {
       knobs: knobs,
       labels: labels,
       width: module.width || baseModule.width,
-      height: module.height || baseModule.height
+      height: module.height || baseModule.height,
+      knobRows: module.knobRows || baseModule.knobRows
     };
   };
 
   const validatedModules = config.modules.map((module, index) => {
     const parsed = parseModule(module, `Module at index ${index}`);
+    parsed.column = module.column;
     if (module.sections) {
       if (!Array.isArray(module.sections)) {
         throw new Error(`"sections" of module "${module.name}" must be an array`);
@@ -83,7 +86,8 @@ export function parseConfig(config) {
         ...parseModule(section, `Section at index ${i} of module "${module.name}"`),
         // Unlike a module's, a section's position stays undefined when it isn't
         // given, so the renderer knows to place it
-        position: section.position
+        position: section.position,
+        row: section.row
       }));
     }
     return parsed;

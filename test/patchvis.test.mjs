@@ -3,10 +3,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import yaml from 'js-yaml';
 import { generateSVGFromConfig, parseConfig } from '../src/index.js';
+import { arrangeModule } from '../src/module-layout.js';
+import { DEFAULT_OPTIONS } from '../src/renderer.js';
 import { routeCables } from '../src/router.js';
 
 const load = name => yaml.load(fs.readFileSync(new URL(`../example/${name}`, import.meta.url), 'utf8'));
 const knob = settings => generateSVGFromConfig({ modules: [{ name: 'm', knobs: [{ name: 'k', ...settings }] }] });
+const arrange = settings => arrangeModule(
+  parseConfig({ modules: [{ name: 'm', ...settings }] }).modules[0],
+  { ...DEFAULT_OPTIONS }
+);
 const pointer = svg => {
   const [x1, y1, x2, y2] = svg.match(/<line x1="(.+?)" y1="(.+?)" x2="(.+?)" y2="(.+?)"/).slice(1).map(Number);
   return { dx: x2 - x1, dy: y2 - y1 };
@@ -105,6 +111,43 @@ test('a group grows around its internal cables and moves its neighbours over', (
       assert.ok(px > x && px < x + w && py > y && py < y + h, `cable leaves the group at ${px},${py}`);
     }
   }
+});
+
+test('knobs without positions keep clear of each other and of the module edge', () => {
+  const names = ['a', 'long_name', 'c', 'd', 'e', 'f', 'g', 'h', 'i'];
+  const { width, height, controls } = arrange({ knobs: names.map(name => ({ name, value: 0.5 })), inputs: ['in'], outputs: ['out'] });
+  assert.equal(controls.length, names.length);
+  controls.forEach((a, i) => {
+    assert.ok(a.x - a.radius > 0 && a.x + a.radius < width && a.y + a.radius + 12 < height);
+    controls.slice(i + 1).forEach(b => assert.ok(Math.abs(a.x - b.x) >= 34 || Math.abs(a.y - b.y) >= 50));
+  });
+});
+
+test('knobRows sets the order of a panel', () => {
+  const module = { knobs: ['a', 'b', 'c', 'd'].map(name => ({ name })), knobRows: [['c'], ['b', 'a']] };
+  const at = Object.fromEntries(arrange(module).controls.map(({ knob, x, y }) => [knob.name, { x, y }]));
+  assert.ok(at.c.y < at.a.y && at.a.y === at.b.y && at.b.x < at.a.x && at.d.y > at.a.y);
+  assert.throws(() => arrange({ ...module, knobRows: [['nope']] }), /unknown knob "nope"/);
+});
+
+test('a knob with an input sits beside that port, and a switch is a box', () => {
+  const { controls, portY } = arrange({
+    inputs: ['fm', 'timbre'],
+    knobs: [{ name: 'timbre_', input: 'timbre' }, { name: 'model', positions: ['a', 'b'] }]
+  });
+  assert.equal(controls[0].kind, 'attenuator');
+  assert.equal(controls[0].y, portY(1));
+  assert.equal(controls[1].kind, 'box');
+});
+
+test('columns place modules without overlap', () => {
+  const svg = generateSVGFromConfig({
+    modules: [['a', 1], ['b', 1], ['c', 2]].map(([name, column]) => ({ name, column, inputs: ['in'], outputs: ['out'] })),
+    connections: [{ from: 'a:out', to: 'c:in' }]
+  });
+  const [a, b, c] = [...svg.matchAll(/<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/g)].map(m => m.slice(1).map(Number));
+  assert.ok(b[1] > a[1] + a[3] && b[0] === a[0]);
+  assert.ok(c[0] > a[0] + a[2] && c[1] === a[1]);
 });
 
 test('a knob with a single position renders', () => {

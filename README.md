@@ -126,11 +126,45 @@ connections:
       timbre: 0.35
 ```
 
+#### Module layout
+
+Leave out `width`, `height` and knob `position` and a module lays itself out:
+knobs share one size, fill an even grid between the port names, and the module
+is only as big as it needs to be. If any knob or label has a `position`, the
+module keeps its typed layout instead.
+
+```yaml
+definitions:
+  Plaits:
+    inputs: [v/oct, timbre]
+    outputs: [out]
+    knobRows: [[model], [freq, timbre]]   # Optional: follow the panel's order
+    knobs:
+      - {name: model, positions: [1, 2, 3]}  # A choice, drawn as a box
+      - {name: freq}
+      - {name: timbre}
+      - {name: timbre_, input: timbre}       # Attenuverter, drawn beside its input
+```
+
+`style: knob` or `style: box` overrides how a control is drawn, and
+`bipolar: true` fills a knob's ring from noon.
+
+Give modules a `column` instead of a `position` to stack them in columns, with
+room for the cables in between:
+
+```yaml
+modules:
+  - {name: VCO, definition: Plaits, column: 1}
+  - {name: VCA, definition: VCA, column: 2}
+```
+
 #### Grouped modules
 
 A module with `sections` draws one frame around several parts, such as the
 channels of a quad VCA. A section takes the same settings as a module. Without
 a `position`, sections fill a grid that is `columns` wide (default 1).
+
+Give sections a `row` to pack rows of different widths.
 
 Cables between two sections stay inside the frame. If they need more room, the
 frame grows and modules to its right or below it move over to match. Other
