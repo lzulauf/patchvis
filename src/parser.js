@@ -1,4 +1,23 @@
 /**
+ * Merge instance settings into a definition's knobs or labels
+ * @param {Array} base - Items from the definition
+ * @param {Array|Object} overrides - Full replacement list, or a map of
+ *   name: value, or name: {property: value}
+ * @param {string} shorthand - Property that a plain value sets
+ * @returns {Array} Merged items
+ */
+function applyOverrides(base = [], overrides, shorthand) {
+  if (!overrides) return base;
+  if (Array.isArray(overrides)) return overrides;
+  return base.map(item => {
+    const override = overrides[item.name];
+    if (override === undefined || override === null) return item;
+    if (typeof override === 'object') return { ...item, ...override, name: item.name };
+    return { ...item, [shorthand]: override };
+  });
+}
+
+/**
  * Parse and validate configuration
  * @param {Object} config - Raw configuration object
  * @returns {Object} Validated configuration
@@ -25,9 +44,9 @@ export function parseConfig(config) {
     throw new Error('Configuration must have a "modules" array');
   }
 
-  const validatedModules = config.modules.map((module, index) => {
+  const parseModule = (module, where) => {
     if (!module.name) {
-      throw new Error(`Module at index ${index} must have a "name" property`);
+      throw new Error(`${where} must have a "name" property`);
     }
 
     // If module references a definition, use it as base
@@ -36,95 +55,9 @@ export function parseConfig(config) {
       baseModule = { ...definitions[module.definition] };
     }
 
-    // Handle knobs - instance can be a map of knob_name: value or {value, position}
-    let knobs = baseModule.knobs || [];
-    if (module.knobs) {
-      if (Array.isArray(module.knobs)) {
-        // Old format: array of {name, value, position}
-        knobs = module.knobs;
-      } else {
-        // New format: map of knob_name: value or {value, position, radius}
-        knobs = (baseModule.knobs || []).map(knob => {
-          const knobConfig = module.knobs[knob.name];
-          
-          // If knobConfig is a simple number, it's just the value
-          if (typeof knobConfig === 'number') {
-            return {
-              name: knob.name,
-              value: knobConfig,
-              position: knob.position,
-              radius: knob.radius,
-              positions: knob.positions
-            };
-          }
-          
-          // If it's an object, it can have value, position, and/or radius
-          if (typeof knobConfig === 'object' && knobConfig !== null) {
-            return {
-              name: knob.name,
-              value: knobConfig.value !== undefined ? knobConfig.value : knob.value,
-              position: knobConfig.position || knob.position,
-              radius: knobConfig.radius !== undefined ? knobConfig.radius : knob.radius,
-              positions: knob.positions
-            };
-          }
-          
-          // Otherwise use default from definition
-          return {
-            name: knob.name,
-            value: knob.value,
-            position: knob.position,
-            radius: knob.radius,
-            positions: knob.positions
-          };
-        });
-      }
-    }
-
-    // Handle labels - instance can override properties
-    let labels = baseModule.labels || [];
-    if (module.labels) {
-      if (Array.isArray(module.labels)) {
-        // Array format: full label definitions
-        labels = module.labels;
-      } else {
-        // Map format: override specific properties by name
-        labels = (baseModule.labels || []).map(field => {
-          const fieldConfig = module.labels[field.name];
-          
-          if (typeof fieldConfig === 'string') {
-            // Simple string override for text content
-            return {
-              name: field.name,
-              text: fieldConfig,
-              position: field.position,
-              width: field.width,
-              height: field.height
-            };
-          }
-          
-          if (typeof fieldConfig === 'object' && fieldConfig !== null) {
-            // Object override for any properties
-            return {
-              name: field.name,
-              text: fieldConfig.text !== undefined ? fieldConfig.text : field.text,
-              position: fieldConfig.position || field.position,
-              width: fieldConfig.width !== undefined ? fieldConfig.width : field.width,
-              height: fieldConfig.height !== undefined ? fieldConfig.height : field.height
-            };
-          }
-          
-          // No override, use default from definition
-          return {
-            name: field.name,
-            text: field.text,
-            position: field.position,
-            width: field.width,
-            height: field.height
-          };
-        });
-      }
-    }
+    // Instances override knobs and labels by name, or replace the whole list
+    const knobs = applyOverrides(baseModule.knobs, module.knobs, 'value');
+    const labels = applyOverrides(baseModule.labels, module.labels, 'text');
 
     return {
       name: module.name,
@@ -137,6 +70,23 @@ export function parseConfig(config) {
       width: module.width || baseModule.width,
       height: module.height || baseModule.height
     };
+  };
+
+  const validatedModules = config.modules.map((module, index) => {
+    const parsed = parseModule(module, `Module at index ${index}`);
+    if (module.sections) {
+      if (!Array.isArray(module.sections)) {
+        throw new Error(`"sections" of module "${module.name}" must be an array`);
+      }
+      parsed.columns = module.columns;
+      parsed.sections = module.sections.map((section, i) => ({
+        ...parseModule(section, `Section at index ${i} of module "${module.name}"`),
+        // Unlike a module's, a section's position stays undefined when it isn't
+        // given, so the renderer knows to place it
+        position: section.position
+      }));
+    }
+    return parsed;
   });
 
   const connections = (config.connections || []).map((conn, index) => {
@@ -146,7 +96,9 @@ export function parseConfig(config) {
     return {
       from: conn.from,
       to: conn.to,
-      color: conn.color || '#333'
+      color: conn.color || '#333',
+      label: conn.label,
+      number: conn.number
     };
   });
 
