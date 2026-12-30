@@ -342,7 +342,7 @@
         // Find all definitions referenced by instances
         const referencedDefs = new Set();
         if (config.modules && Array.isArray(config.modules)) {
-          config.modules.forEach(module => {
+          config.modules.flatMap(module => [module, ...(module.sections || [])]).forEach(module => {
             if (module.definition) {
               referencedDefs.add(module.definition);
             }

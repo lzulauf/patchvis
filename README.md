@@ -111,7 +111,43 @@ connections:
   - from: Module1:output1   # Format: ModuleName:portName
     to: Module2:input1
     color: "#ff6b6b"        # Optional: connection color
+    number: 1               # Optional: shown at both ports
+    label: pitch            # Optional: shown on the cable where it fits
 ```
+
+#### Knob values
+
+`value` runs from 0 (7 o'clock) to 1 (5 o'clock), so 0.5 points to 12. Use
+`display` to show a real-world value in place of the 0 to 100 number:
+
+```yaml
+    knobs:
+      freq: {value: 0.5, display: "A1, 55 Hz"}
+      timbre: 0.35
+```
+
+#### Grouped modules
+
+A module with `sections` draws one frame around several parts, such as the
+channels of a quad VCA. A section takes the same settings as a module. Without
+a `position`, sections fill a grid that is `columns` wide (default 1).
+
+```yaml
+modules:
+  - name: Veils
+    columns: 2
+    sections:
+      - name: 1 bend
+        definition: VCA
+      - name: 2 growl
+        definition: VCA
+
+connections:
+  - from: Veils/1 bend:out  # Format: ModuleName/SectionName:portName
+    to: Veils/2 growl:in
+```
+
+See `example/big-cat-roar.yaml` for a full patch.
 
 ### Options
 
@@ -124,12 +160,16 @@ const options = {
   portRadius: 5,
   knobRadius: 15,
   backgroundColor: '#f5f5f5',
-  moduleColor: '#e0e0e0'
+  moduleColor: '#e0e0e0',
+  routing: 'avoid',     // cables go around modules; 'curve' draws them straight across
+  numberCables: false   // true numbers cables 1, 2, 3... when they have no number
 };
 
 const config = yaml.load(yamlConfig);
 const svg = generateSVGFromConfig(config, options);
 ```
+
+The same options can go under `options:` in the YAML.
 
 ### Running the Example
 
@@ -159,6 +199,12 @@ Watch mode for development:
 
 ```bash
 npm run dev
+```
+
+Run the tests:
+
+```bash
+npm test
 ```
 
 ## License

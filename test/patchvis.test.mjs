@@ -1,0 +1,104 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import yaml from 'js-yaml';
+import { generateSVGFromConfig, parseConfig } from '../src/index.js';
+import { routeCables } from '../src/router.js';
+
+const load = name => yaml.load(fs.readFileSync(new URL(`../example/${name}`, import.meta.url), 'utf8'));
+const knob = settings => generateSVGFromConfig({ modules: [{ name: 'm', knobs: [{ name: 'k', ...settings }] }] });
+const pointer = svg => {
+  const [x1, y1, x2, y2] = svg.match(/<line x1="(.+?)" y1="(.+?)" x2="(.+?)" y2="(.+?)"/).slice(1).map(Number);
+  return { dx: x2 - x1, dy: y2 - y1 };
+};
+
+for (const name of ['patch.yaml', 'big-cat-roar.yaml']) {
+  test(`${name} renders with every connection found`, t => {
+    const warn = t.mock.method(console, 'warn', () => {});
+    const svg = generateSVGFromConfig(load(name));
+    assert.doesNotMatch(svg, /NaN|undefined/);
+    assert.equal(warn.mock.callCount(), 0);
+    assert.doesNotMatch(svg, / T /, 'a cable fell back to a curve');
+  });
+}
+
+test('cables from different ports never run on top of each other', () => {
+  const svg = generateSVGFromConfig(load('big-cat-roar.yaml'));
+  const cables = [...svg.matchAll(/<path d="(M [^A]+?)" fill="none" stroke="(?!#fff)[^"]+" stroke-width="2"\/>/g)]
+    .map(([, d]) => [...d.matchAll(/(?:[ML]|,) ([\d.]+) ([\d.]+)/g)].map(m => [Number(m[1]), Number(m[2])]));
+  const { connections } = load('big-cat-roar.yaml');
+  assert.equal(cables.length, connections.length);
+  // Straight runs start where the last corner ended, so compare same-row spans
+  const runs = cables.flatMap((points, cable) => points.slice(1).flatMap((b, i) => {
+    const a = points[i];
+    return Math.abs(a[1] - b[1]) < 0.01 ? [{ cable, y: b[1], min: Math.min(a[0], b[0]), max: Math.max(a[0], b[0]) }] : [];
+  }));
+  for (const m of runs) {
+    for (const n of runs) {
+      if (m.cable >= n.cable || connections[m.cable].from === connections[n.cable].from) continue;
+      const shared = Math.min(m.max, n.max) - Math.max(m.min, n.min);
+      assert.ok(Math.abs(m.y - n.y) > 5 || shared < 1, `cables ${m.cable} and ${n.cable} overlap at y=${m.y}`);
+    }
+  }
+});
+
+test('a knob with a single position renders', () => {
+  const svg = knob({ value: 0, positions: ['only'] });
+  assert.doesNotMatch(svg, /NaN/);
+  assert.match(svg, />only</);
+});
+
+test('overriding a label keeps its title', () => {
+  const config = {
+    definitions: { D: { labels: [{ name: 'screen', title: 'Screen', text: 'old' }] } },
+    modules: [{ name: 'm', definition: 'D', labels: { screen: 'new' } }]
+  };
+  const [label] = parseConfig(config).modules[0].labels;
+  assert.equal(label.title, 'Screen');
+  assert.equal(label.text, 'new');
+});
+
+test('knobs point to 7 o\'clock at 0, 12 at 0.5 and 5 at 1', () => {
+  const [low, mid, high] = [0, 0.5, 1].map(value => pointer(knob({ value })));
+  assert.ok(low.dx < 0 && low.dy > 0);
+  assert.ok(Math.abs(mid.dx) < 1e-9 && mid.dy < 0);
+  assert.ok(high.dx > 0 && high.dy > 0);
+});
+
+test('display replaces the knob number', () => {
+  const svg = knob({ value: 0.5, display: '55 Hz' });
+  assert.match(svg, />55 Hz</);
+  assert.doesNotMatch(svg, />50</);
+});
+
+test('sections connect by Module/Section:port', t => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  const svg = generateSVGFromConfig({
+    modules: [{ name: 'Quad', sections: [{ name: 'A', outputs: ['out'] }, { name: 'B', inputs: ['in'] }] }],
+    connections: [{ from: 'Quad/A:out', to: 'Quad/B:in', number: 7, label: 'sum' }]
+  });
+  assert.equal(warn.mock.callCount(), 0);
+  assert.match(svg, />Quad</);
+  assert.equal(svg.match(/>7</g).length, 2);
+});
+
+test('cables go around a module in the way', () => {
+  const block = { x: 100, y: 0, width: 100, height: 200 };
+  const [route] = routeCables(
+    [{ from: { x: 50, y: 100, side: 1 }, to: { x: 250, y: 100, side: -1 }, fromKey: 'a', toKey: 'b' }],
+    [block],
+    { left: 0, top: -50, right: 300, bottom: 250 }
+  );
+  assert.ok(route.length > 2);
+  for (let i = 1; i < route.length; i++) {
+    const [a, b] = [route[i - 1], route[i]];
+    const clear = Math.max(a.x, b.x) <= block.x || Math.min(a.x, b.x) >= block.x + block.width ||
+      Math.max(a.y, b.y) <= block.y || Math.min(a.y, b.y) >= block.y + block.height;
+    assert.ok(clear, `segment ${i} crosses the module`);
+  }
+});
+
+test('routing: curve keeps the straight-across cables', () => {
+  const config = load('patch.yaml');
+  assert.match(generateSVGFromConfig(config, { routing: 'curve' }), / T /);
+});

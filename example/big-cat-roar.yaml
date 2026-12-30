@@ -1,0 +1,287 @@
+title: "Big cat roar: hold the gate 1.5 s for a roar, 0.15 to 0.3 s for a cough"
+
+# Continuous knobs run 0 to 1 from fully down to fully up, so 0.5 is noon.
+# "display" shows a real-world value in place of the 0 to 100 number.
+# Changes: leave curve pots 2, 4 and 6 at noon and pot 5 fully down.
+# Cable colours: blue gate, orange pitch, green modulation, red audio, grey internal (no cable, no number).
+
+definitions:
+  OxiOne:
+    type: sequencer
+    width: 100
+    height: 110
+    outputs: [gate_a, gate_b]
+
+  # One section per envelope in the six independent envelopes mode
+  ChangesDAHDSR:
+    type: envelope
+    width: 260
+    height: 130
+    inputs: [gate]
+    outputs: [out]
+    knobs:
+      - {name: delay, radius: 11, position: {x: 35, y: 92}}
+      - {name: att, radius: 11, position: {x: 73, y: 92}}
+      - {name: hold, radius: 11, position: {x: 111, y: 92}}
+      - {name: dec, radius: 11, position: {x: 149, y: 92}}
+      - {name: sus, radius: 11, position: {x: 187, y: 92}}
+      - {name: rel, radius: 11, position: {x: 225, y: 92}}
+
+  # One section per Viggen channel; from_prev is the previous channel's unpatched output
+  Veils:
+    type: amplifier
+    width: 120
+    height: 250
+    inputs: [cv, in, from_prev]
+    outputs: [out]
+    knobs:
+      - {name: shape, value: 1.0, display: linear, radius: 9, position: {x: 60, y: 118}}
+      - {name: offset, value: 0, radius: 9, position: {x: 60, y: 165}}
+      - {name: level, value: 0, radius: 13, position: {x: 60, y: 217}}
+
+  Plaits:
+    width: 220
+    height: 250
+    inputs: [v/oct, trig, level, model, timbre, fm, morph, harmon]
+    outputs: [out, aux]
+    knobs:
+      - {name: type, radius: 5, position: {x: 80, y: 70}, positions: [Green, Red, Orange]}
+      - {name: model, radius: 5, position: {x: 120, y: 70}, positions: [1, 2, 3, 4, 5, 6, 7, 8]}
+      - {name: harmonics, position: {x: 175, y: 100}}
+      - {name: freq, position: {x: 80, y: 125}}
+      - {name: timbre, position: {x: 128, y: 150}}
+      - {name: morph, position: {x: 180, y: 160}}
+      - {name: timbre_, radius: 8, position: {x: 80, y: 218}}
+      - {name: fm_, radius: 8, position: {x: 128, y: 218}}
+      - {name: morph_, radius: 8, position: {x: 180, y: 218}}
+
+  Coral:
+    width: 300
+    height: 260
+    inputs: [gate, oct]
+    outputs: [out_l, out_r]
+    knobs:
+      - {name: engine, radius: 8, position: {x: 100, y: 62}, positions: [VA, Shaper, 2-op FM, Wavetable]}
+      - {name: oct, radius: 12, position: {x: 160, y: 66}}
+      - {name: harm, radius: 12, position: {x: 30, y: 138}}
+      - {name: timbre, radius: 12, position: {x: 78, y: 138}}
+      - {name: morph, radius: 12, position: {x: 126, y: 138}}
+      - {name: filter, radius: 12, position: {x: 174, y: 138}}
+      - {name: f.env, radius: 12, position: {x: 222, y: 138}}
+      - {name: f.reso, radius: 12, position: {x: 270, y: 138}}
+      - {name: amp_atk, radius: 12, position: {x: 30, y: 212}}
+      - {name: amp_dr, radius: 12, position: {x: 78, y: 212}}
+      - {name: sust, radius: 12, position: {x: 126, y: 212}}
+      - {name: mod_atk, radius: 12, position: {x: 174, y: 212}}
+      - {name: mod_dr, radius: 12, position: {x: 222, y: 212}}
+      - {name: noise*, radius: 12, position: {x: 270, y: 212}}
+
+  LowerRenz:
+    type: O_C Applet
+    width: 120
+    height: 150
+    inputs: [reset, freeze]
+    outputs: [x, y]
+    knobs:
+      - {name: freq, radius: 12, position: {x: 35, y: 112}, value: 1.0}
+      - {name: rho, radius: 12, position: {x: 85, y: 112}, value: 0.5}
+
+  VectorLFO:
+    type: O_C Applet
+    width: 130
+    height: 150
+    inputs: [cv_1]
+    outputs: [lfo_1, lfo_2]
+    knobs:
+      - {name: freq, radius: 12, position: {x: 35, y: 112}, value: 0.5}
+      - {name: wave, radius: 12, position: {x: 95, y: 112}, value: 1, positions: [sine, triangle, saw]}
+
+  AudioInput:
+    type: Audio Applet
+    width: 110
+    height: 140
+    inputs: [in_l, in_r]
+    outputs: [out]
+    knobs:
+      - {name: mode, radius: 12, position: {x: 55, y: 106}, value: 2, positions: [left, right, mixed]}
+
+  Grit:
+    type: Audio Applet
+    width: 190
+    height: 150
+    inputs: [in, drv_cv]
+    outputs: [out]
+    knobs:
+      - {name: mode, radius: 11, position: {x: 25, y: 112}, value: 1, positions: [CLIP, SAT, CRUS, DECI]}
+      - {name: drv, radius: 11, position: {x: 60, y: 112}, value: 0.05}
+      - {name: kne, radius: 11, position: {x: 95, y: 112}, value: 0.06}
+      - {name: ton, radius: 11, position: {x: 130, y: 112}, value: 0.6}
+      - {name: mix, radius: 11, position: {x: 165, y: 112}, value: 1.0}
+
+  Dynamics:
+    type: Audio Applet
+    width: 150
+    height: 150
+    inputs: [in]
+    outputs: [out]
+    knobs:
+      - {name: comp, radius: 11, position: {x: 30, y: 112}, value: 0.5}
+      - {name: makeup, radius: 11, position: {x: 75, y: 112}, value: 0}
+      - {name: lim, radius: 11, position: {x: 120, y: 112}, value: 0.85}
+
+  Bungverb:
+    type: Audio Applet
+    width: 120
+    height: 150
+    inputs: [in]
+    outputs: [out_l, out_r]
+    knobs:
+      - {name: time, radius: 12, position: {x: 35, y: 112}, value: 0.3}
+      - {name: mix, radius: 12, position: {x: 85, y: 112}, value: 0.18}
+
+  Output:
+    width: 100
+    height: 90
+    inputs: [left, right]
+
+modules:
+  - name: OXI One
+    definition: OxiOne
+    position: {x: 0, y: 60}
+
+  - name: Changes
+    position: {x: 160, y: 0}
+    sections:
+      - name: 1 pitch
+        definition: ChangesDAHDSR
+        knobs: {delay: 0, att: 0.47, hold: 0.4, dec: 0.6, sus: 0.35, rel: 0.55}
+      - name: 2 loudness
+        definition: ChangesDAHDSR
+        knobs: {delay: 0, att: 0.35, hold: 0.5, dec: 0.55, sus: 0.7, rel: 0.6}
+      - name: 3 mouth
+        definition: ChangesDAHDSR
+        knobs: {delay: 0.3, att: 0.5, hold: 0.35, dec: 0.6, sus: 0.3, rel: 0.5}
+      - name: 4 breath
+        definition: ChangesDAHDSR
+        knobs: {delay: 0, att: 0.3, hold: 0.5, dec: 0.6, sus: 0.6, rel: 0.6}
+      - name: 5 drive
+        definition: ChangesDAHDSR
+        knobs: {delay: 0, att: 0.5, hold: 0.45, dec: 0.55, sus: 0.3, rel: 0.5}
+      - name: 6 growl
+        definition: ChangesDAHDSR
+        knobs: {delay: 0.35, att: 0.5, hold: 0.45, dec: 0.6, sus: 0.5, rel: 0.6}
+
+  - name: Viggen
+    position: {x: 560, y: 0}
+    sections:
+      - name: 1 bend
+        definition: Veils
+        knobs:
+          level: {value: 0.12, display: 10 to 15%}
+      - name: 2 growl
+        definition: Veils
+        knobs:
+          level: {value: 0.04, display: barely open}
+      - name: 3 breath
+        definition: Veils
+        knobs:
+          level: {value: 0.6, display: 60%}
+
+  - name: Beehive
+    definition: Plaits
+    position: {x: 820, y: 20}
+    knobs:
+      type: 0
+      model: 3
+      freq: {value: 0.5, display: "A1, 55 Hz"}
+      harmonics: {value: 0.7, display: "2:00"}
+      timbre: {value: 0.35, display: "10:30"}
+      morph: 0.47
+      timbre_: {value: 0.7, display: "2:00"}
+      fm_: {value: 0.5, display: noon}
+      morph_: {value: 0.5, display: noon}
+
+  - name: Coral
+    definition: Coral
+    position: {x: 820, y: 330}
+    knobs:
+      engine: 2
+      oct: {value: 0.5, display: A1}
+      harm: {value: 0.25, display: "9:30"}
+      timbre: {value: 0.5, display: noon}
+      morph: {value: 0.07, display: near min}
+      filter: {value: 0.2, display: "9:00"}
+      f.env: {value: 0.8, display: "3:00"}
+      f.reso: {value: 0.13, display: low}
+      amp_atk: {value: 0, display: min}
+      amp_dr: {value: 0.7, display: long}
+      sust: 0.7
+      mod_atk: {value: 0.07, display: near min}
+      mod_dr: {value: 0.7, display: long}
+      noise*: {value: 0.8, display: above tone}
+
+  - name: XLOC2
+    position: {x: 1200, y: 0}
+    sections:
+      - name: LowerRenz
+        definition: LowerRenz
+        position: {x: 0, y: 0}
+        knobs:
+          freq: {value: 1.0, display: 255}
+          rho: {value: 0.5, display: 64}
+      - name: VectorLFO
+        definition: VectorLFO
+        position: {x: 170, y: 0}
+        knobs:
+          freq: {value: 0.5, display: 27 Hz}
+          wave: 1
+      - name: Input
+        definition: AudioInput
+        position: {x: 0, y: 190}
+        knobs:
+          mode: 2
+      - name: Grit
+        definition: Grit
+        position: {x: 160, y: 190}
+        knobs:
+          mode: 1
+      - name: Dynamics
+        definition: Dynamics
+        position: {x: 400, y: 190}
+        knobs:
+          comp: {value: 0.7, display: -18 dB}
+          makeup: {value: 0, display: auto}
+          lim: {value: 0.95, display: -3 dB}
+      - name: Bungverb
+        definition: Bungverb
+        position: {x: 600, y: 190}
+        knobs:
+          time: {value: 0.3, display: 1.0 s}
+          mix: 0.18
+
+  - name: Output
+    definition: Output
+    position: {x: 2030, y: 220}
+
+connections:
+  - {from: "OXI One:gate_a", to: "Changes/1 pitch:gate", color: "blue", number: 1, label: all six envelopes}
+  - {from: "OXI One:gate_b", to: "Coral:gate", color: "blue", number: 2, label: opens Coral}
+  - {from: "Changes/1 pitch:out", to: "Viggen/1 bend:in", color: "orange", number: 3, label: pitch bend}
+  - {from: "XLOC2/VectorLFO:lfo_1", to: "Viggen/2 growl:in", color: "green", number: 4, label: growl wobble}
+  - {from: "Changes/6 growl:out", to: "Viggen/2 growl:cv", color: "green", number: 5, label: growl depth}
+  - {from: "Viggen/2 growl:out", to: "Beehive:v/oct", color: "orange", number: 6, label: bend + growl}
+  - {from: "Viggen/2 growl:out", to: "Coral:oct", color: "orange", number: 6}
+  - {from: "Changes/2 loudness:out", to: "Beehive:level", color: "green", number: 7, label: loudness}
+  - {from: "Changes/3 mouth:out", to: "Beehive:timbre", color: "green", number: 8, label: mouth opening}
+  - {from: "Beehive:out", to: "XLOC2/Input:in_l", color: "red", number: 9, label: throat}
+  - {from: "Coral:out_l", to: "Viggen/3 breath:in", color: "red", number: 10, label: raw breath}
+  - {from: "Changes/4 breath:out", to: "Viggen/3 breath:cv", color: "green", number: 11, label: breath loudness}
+  - {from: "Viggen/3 breath:out", to: "XLOC2/Input:in_r", color: "red", number: 12, label: shaped breath}
+  - {from: "Changes/5 drive:out", to: "XLOC2/Grit:drv_cv", color: "green", number: 13, label: distortion drive}
+  - {from: "XLOC2/Bungverb:out_l", to: "Output:left", color: "red", number: 14, label: left}
+  - {from: "XLOC2/Bungverb:out_r", to: "Output:right", color: "red", number: 14, label: right}
+  - {from: "Viggen/1 bend:out", to: "Viggen/2 growl:from_prev", color: "gray", label: sums in}
+  - {from: "XLOC2/LowerRenz:x", to: "XLOC2/VectorLFO:cv_1", color: "gray"}
+  - {from: "XLOC2/Input:out", to: "XLOC2/Grit:in", color: "gray"}
+  - {from: "XLOC2/Grit:out", to: "XLOC2/Dynamics:in", color: "gray"}
+  - {from: "XLOC2/Dynamics:out", to: "XLOC2/Bungverb:in", color: "gray"}
