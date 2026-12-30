@@ -212,7 +212,7 @@ The same options can go under `options:` in the YAML.
 
 ### Themes
 
-Set `theme` in the options to `light` (the default), `dark`, `blueprint`,
+Set `theme` in the options to `light` (the default), `daylight`, `dark`, `blueprint`,
 `print`, `retro` or `minimal`:
 
 ```yaml

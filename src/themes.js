@@ -60,6 +60,48 @@ function portName({ name, kind, x, y }, theme) {
     : text(name, x - 12, y + 4, theme, { size: 10, anchor: 'end' });
 }
 
+// Daylight: white cards, calm outlines, and colour kept for cables and values
+const softKnob = (props, theme, small) => {
+  const { x, y, radius, angle } = props;
+  const ring = radius + (small ? 1.5 : 1);
+  const width = small ? 2 : 3;
+  const { from, to } = knobSpan(props);
+  const inner = onCircle(x, y, radius * 0.3, angle);
+  const outer = onCircle(x, y, radius - (small ? 1.5 : 3.5), angle);
+  return `<path d="${arcPath(x, y, ring, KNOB_START, KNOB_START + KNOB_SWEEP)}" fill="none" stroke="${theme.trackColor}" stroke-width="${width}" stroke-linecap="round"/>` +
+    (from === to ? '' : `<path d="${arcPath(x, y, ring, from, to)}" fill="none" stroke="${theme.valueColor}" stroke-width="${width}" stroke-linecap="round"/>`) +
+    `<circle cx="${x}" cy="${y}" r="${radius - (small ? 0.5 : 2)}" fill="${theme.controlColor}"/>` +
+    `<line x1="${inner.x}" y1="${inner.y}" x2="${outer.x}" y2="${outer.y}" stroke="${theme.titleColor}" stroke-width="${small ? 1.5 : 2.25}" stroke-linecap="round"/>`;
+};
+const daylightComponents = {
+  group: ({ name, x, y, width, height }, theme) =>
+    `<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="${theme.groupColor}" stroke="${theme.groupStrokeColor}" stroke-width="1" rx="${theme.cornerRadius + 4}"/>` +
+    text(name, x + 20, y + 23, theme, { size: 15, bold: true, anchor: 'start', color: theme.titleColor }),
+  module: ({ name, x, y, width, height }, theme) => {
+    const r = theme.cornerRadius;
+    return `<rect x="${x}" y="${y + 2}" width="${width}" height="${height}" rx="${r}" fill="${theme.titleColor}" opacity="0.1"/>` +
+      `<rect x="${x}" y="${y}" width="${width}" height="${height}" rx="${r}" fill="${theme.moduleColor}"/>` +
+      `<path d="M ${x} ${y + 25} V ${y + r} Q ${x} ${y}, ${x + r} ${y} H ${x + width - r} Q ${x + width} ${y}, ${x + width} ${y + r} V ${y + 25} Z" fill="${theme.headerColor}"/>` +
+      `<rect x="${x}" y="${y}" width="${width}" height="${height}" rx="${r}" fill="none" stroke="${theme.strokeColor}" stroke-width="${theme.strokeWidth}"/>` +
+      text(name, x + width / 2, y + 17.5, theme, { size: 13, bold: true, color: theme.titleColor });
+  },
+  // Patched ports are solid; free ones are open and quieter
+  port: (props, theme) => props.connected
+    ? `<circle cx="${props.x}" cy="${props.y}" r="${theme.portRadius}" fill="${theme.portColor}"/>` + portName(props, theme)
+    : `<circle cx="${props.x}" cy="${props.y}" r="${theme.portRadius - 1}" fill="${theme.moduleColor}" stroke="${theme.portColor}" stroke-width="1.5"/>` +
+      portName(props, { ...theme, textColor: theme.mutedColor }),
+  knob: (props, theme) => softKnob(props, theme, false) + knobText(props, theme),
+  attenuator: (props, theme) => softKnob(props, theme, true) + attenuatorText(props, theme),
+  box: ({ name, text: content, width, radius, x, y }, theme) =>
+    `<rect x="${x - width / 2}" y="${y - 9}" width="${width}" height="18" rx="4" fill="${theme.boxColor}" stroke="${theme.valueColor}" stroke-width="1"/>` +
+    text(content, x, y + 3.2, theme, { bold: true, color: theme.boxTextColor }) +
+    text(name, x, y + radius + 12, theme),
+  // Solid tags read at a glance and match their cable
+  tag: ({ text: content, color, width, x, y }, theme) =>
+    `<rect x="${x - width / 2}" y="${y - 7}" width="${width}" height="14" rx="7" fill="${color}" stroke="${theme.tagColor}" stroke-width="1.25"/>` +
+    text(content, x, y + 3.2, theme, { bold: true, color: theme.tagTextColor })
+};
+
 // Dark: gauges with no knob face, and glowing cables
 const gauge = (props, theme, width) => {
   const { x, y, radius, angle } = props;
@@ -221,6 +263,39 @@ const minimalComponents = {
 
 export const THEMES = {
   light,
+
+  daylight: {
+    ...light,
+    components: daylightComponents,
+    backgroundColor: '#f7f8fa',
+    moduleColor: '#ffffff',
+    headerColor: '#edf0f5',
+    groupColor: '#e6eaf1',
+    groupStrokeColor: '#cdd4e0',
+    portColor: '#66718a',
+    strokeColor: '#aab3c5',
+    strokeWidth: 1.25,
+    cornerRadius: 7,
+    titleColor: '#1d2738',
+    textColor: '#2b3548',
+    mutedColor: '#657089',
+    controlColor: '#dfe4ed',
+    trackColor: '#ccd3df',
+    valueColor: '#3a62d8',
+    boxColor: '#eef2fe',
+    boxTextColor: '#27459f',
+    labelColor: '#eef2fe',
+    labelStrokeColor: '#aab3c5',
+    tagColor: '#ffffff',
+    tagTextColor: '#ffffff',
+    cableEdgeColor: '#f7f8fa',
+    cableEdgeOpacity: 1,
+    cableColors: {
+      red: '#cf3a4a', orange: '#cc6800', yellow: '#9a7b00', green: '#1b8354', blue: '#2563c9',
+      purple: '#7a4cc2', gray: '#8591a8', grey: '#8591a8', black: '#1d2738', '#333': '#1d2738'
+    },
+    fontFamily: '"Segoe UI", Inter, Helvetica, Arial, sans-serif'
+  },
 
   dark: {
     ...light,
