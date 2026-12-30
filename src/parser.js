@@ -13,6 +13,7 @@ export function parseConfig(config) {
         inputs: defConfig.inputs || [],
         outputs: defConfig.outputs || [],
         knobs: defConfig.knobs || [],
+        labels: defConfig.labels || [],
         width: defConfig.width,
         height: defConfig.height
       };
@@ -80,6 +81,51 @@ export function parseConfig(config) {
       }
     }
 
+    // Handle labels - instance can override properties
+    let labels = baseModule.labels || [];
+    if (module.labels) {
+      if (Array.isArray(module.labels)) {
+        // Array format: full label definitions
+        labels = module.labels;
+      } else {
+        // Map format: override specific properties by name
+        labels = (baseModule.labels || []).map(field => {
+          const fieldConfig = module.labels[field.name];
+          
+          if (typeof fieldConfig === 'string') {
+            // Simple string override for text content
+            return {
+              name: field.name,
+              text: fieldConfig,
+              position: field.position,
+              width: field.width,
+              height: field.height
+            };
+          }
+          
+          if (typeof fieldConfig === 'object' && fieldConfig !== null) {
+            // Object override for any properties
+            return {
+              name: field.name,
+              text: fieldConfig.text !== undefined ? fieldConfig.text : field.text,
+              position: fieldConfig.position || field.position,
+              width: fieldConfig.width !== undefined ? fieldConfig.width : field.width,
+              height: fieldConfig.height !== undefined ? fieldConfig.height : field.height
+            };
+          }
+          
+          // No override, use default from definition
+          return {
+            name: field.name,
+            text: field.text,
+            position: field.position,
+            width: field.width,
+            height: field.height
+          };
+        });
+      }
+    }
+
     return {
       name: module.name,
       type: module.definition || baseModule.type || 'default',
@@ -87,6 +133,7 @@ export function parseConfig(config) {
       inputs: module.inputs || baseModule.inputs || [],
       outputs: module.outputs || baseModule.outputs || [],
       knobs: knobs,
+      labels: labels,
       width: module.width || baseModule.width,
       height: module.height || baseModule.height
     };

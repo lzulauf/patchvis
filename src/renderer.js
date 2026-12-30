@@ -201,6 +201,47 @@ export function renderPatch(config, options = {}) {
         `<text x="${knobX}" y="${knobY + knobRadius + 12}" text-anchor="middle" font-family="Arial" font-size="9">${escapeXml(knob.name)}</text>`
       );
     });
+
+    // Render labels
+    (module.labels || []).forEach((field, i) => {
+      // Use custom position if provided, otherwise calculate default position
+      let fieldX, fieldY;
+      if (field.position) {
+        fieldX = moduleX + field.position.x;
+        fieldY = moduleY + field.position.y;
+      } else {
+        // Default: center horizontally, stack vertically below knobs
+        fieldX = moduleX + 10;
+        fieldY = moduleY + moduleHeight - 80 - (i * 30);
+      }
+
+      const fieldWidth = field.width || 100;
+      const fieldHeight = field.height || 20;
+
+      // Background rectangle
+      elements.push(
+        `<rect x="${fieldX}" y="${fieldY}" width="${fieldWidth}" height="${fieldHeight}" fill="#f0f0f0" stroke="#999" stroke-width="1" rx="2"/>`
+      );
+
+      // Render text - split by newlines
+      const lines = (field.text || '').split('\n');
+      const fontSize = 9;
+      const lineHeight = 11;
+      const startY = fieldY + fontSize + 2; // Padding from top
+
+      lines.forEach((line, i) => {
+        elements.push(
+          `<text x="${fieldX + 4}" y="${startY + i * lineHeight}" font-family="Arial" font-size="${fontSize}" fill="#333">${escapeXml(line)}</text>`
+        );
+      });
+
+      // Field title (if specified)
+      if (field.title) {
+        elements.push(
+          `<text x="${fieldX + fieldWidth / 2}" y="${fieldY - 4}" text-anchor="middle" font-family="Arial" font-size="8" fill="#666">${escapeXml(field.title)}</text>`
+        );
+      }
+    });
   });
 
   // Render connections

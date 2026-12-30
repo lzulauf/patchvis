@@ -201,22 +201,13 @@ definitions:
         outputs:
           - out_a
           - out_b
-        knobs:
-          - name: scale
-            positions: [1, 2, 3, 4, 5, 6, 7, 8]
-            value: 0
-            position: {x: 35, y: 140}
-          - name: root
-            positions: ['c', 'd', 'e', 'f', 'g', 'a', 'b']
-            value: 0
-            position: {x: 85, y: 140}
-          - name: time
-            value: 0.5
-            position: {x: 35, y: 205}
-          - name: length
-            positions: [1, 2, 3, 4, 5, 6]
-            value: 2
-            position: {x: 85, y: 205}
+
+        labels:
+          - name: screen
+            height: 80
+            position: {x: 10, y: 130}
+            text: |
+              Strum
     
 modules:
   - name: CaseIn
@@ -230,6 +221,14 @@ modules:
   - name: Strum
     definition: Strum
     position: {x: 350, y: 0}
+    labels:
+      screen: |
+        Strum
+        05USR1 C <-
+        47ms
+
+        1 5 8
+        C E G
 
   - name: Chips
     definition: Chips
