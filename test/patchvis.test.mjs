@@ -150,6 +150,20 @@ test('columns place modules without overlap', () => {
   assert.ok(c[0] > a[0] + a[2] && c[1] === a[1]);
 });
 
+test('columns line a module up with its cables', () => {
+  const svg = generateSVGFromConfig({
+    modules: [
+      { name: 'a', column: 1, outputs: ['x'] },
+      { name: 'b', column: 1, outputs: ['l', 'r'] },
+      { name: 'c', column: 2, inputs: ['left', 'right'] }
+    ],
+    connections: [{ from: 'b:l', to: 'c:left', color: 'red' }, { from: 'b:r', to: 'c:right', color: 'red' }]
+  });
+  const paths = [...svg.matchAll(/<path d="([^"]+)" fill="none" stroke="red"/g)].map(m => m[1]);
+  assert.equal(paths.length, 2);
+  paths.forEach(d => assert.doesNotMatch(d, /Q/, 'cable has a bend'));
+});
+
 test('a knob with a single position renders', () => {
   const svg = knob({ value: 0, positions: ['only'] });
   assert.doesNotMatch(svg, /NaN/);
@@ -188,6 +202,15 @@ test('sections connect by Module/Section:port', t => {
   assert.equal(warn.mock.callCount(), 0);
   assert.match(svg, />Quad</);
   assert.equal(svg.match(/>7</g).length, 2);
+});
+
+test('a cable does not jog just to keep its distance for a moment', () => {
+  const port = (x, y, side) => ({ x, y, side });
+  const [, route] = routeCables([
+    { from: port(0, 211, 1), to: port(150, 300, -1), fromKey: 'a', toKey: 'b' },
+    { from: port(100, 20, 1), to: port(200, 200, -1), fromKey: 'c', toKey: 'd' }
+  ], [], { left: 0, top: 0, right: 300, bottom: 400 });
+  assert.equal(route.length, 4, `expected two bends, got ${JSON.stringify(route)}`);
 });
 
 test('cables go around a module in the way', () => {

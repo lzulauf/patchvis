@@ -160,17 +160,17 @@ modules:
     knobs:
       level: {value: 0.12, display: 10 to 15%}
 
-  - name: VCA 2 growl
-    definition: VCA
-    column: 3
-    knobs:
-      level: {value: 0.04, display: barely open}
-
   - name: VCA 3 breath
     definition: VCA
     column: 3
     knobs:
       level: 0.6
+
+  - name: VCA 2 growl
+    definition: VCA
+    column: 3
+    knobs:
+      level: {value: 0.04, display: barely open}
 
   # Not a separate module: the Viggen adds an unplugged output to the next one,
   # so leave out 1 empty and take the mix from out 2

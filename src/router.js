@@ -14,7 +14,10 @@ const CROSS_COST = 15;
 const OVERLAP_COST = 400;
 const FRAME_COST = 2; // extra per unit on the wrong side of a cable's own group
 const FRAME_CROSS_COST = 150; // each time a cable passes through its group's frame
-const LANE_GAP = 15; // parallel cables closer than this count as overlapping
+const MIN_GAP = 8; // parallel cables closer than this count as overlapping
+const LANE_GAP = 15; // preferred gap; a short stretch may be closer
+const NEAR_COST = 2; // per unit closer than LANE_GAP
+const REROUTES = 2; // times each cable is retried once the others are in place
 
 /** Minimal binary heap of [priority, value] pairs. */
 class Heap {
@@ -153,7 +156,7 @@ export function routeCables(cables, obstacles, bounds, groups = [], fixed = []) 
     return cost;
   }
 
-  const placed = []; // {horizontal, at, min, max, cable}
+  let placed = []; // {horizontal, at, min, max, cable}
 
   function trafficCost(a, b, cable) {
     const horizontal = a.y === b.y;
@@ -165,7 +168,9 @@ export function routeCables(cables, obstacles, bounds, groups = [], fixed = []) 
       // Cables that share a port may share a lane
       if (s.cable.fromKey === cable.fromKey || s.cable.toKey === cable.toKey) continue;
       if (s.horizontal === horizontal) {
-        if (Math.abs(s.at - at) < LANE_GAP && s.min < max && s.max > min) cost += OVERLAP_COST;
+        const gap = Math.abs(s.at - at);
+        if (gap >= LANE_GAP || s.min >= max || s.max <= min) continue;
+        cost += gap < MIN_GAP ? OVERLAP_COST : NEAR_COST * (Math.min(max, s.max) - Math.max(min, s.min));
       } else if (s.at >= min && s.at < max && at > s.min && at < s.max) {
         cost += CROSS_COST;
       }
@@ -264,17 +269,22 @@ export function routeCables(cables, obstacles, bounds, groups = [], fixed = []) 
 
   fixed.forEach((points, i) => points && place(i, points));
 
-  for (const i of order) {
-    if (routes[i]) continue;
-    const cable = cables[i];
-    // If a group closes off every way round, going through it beats no route
-    const middle = search(cable, blockedFor(cable)) || search(cable, solid);
-    if (!middle) continue;
-    place(i, simplify([
-      { x: cable.from.x, y: cable.from.y },
-      ...middle,
-      { x: cable.to.x, y: cable.to.y }
-    ]));
+  // Early cables can't know where later ones go, so go round again: each cable
+  // gives up its route and looks for the best one among the others
+  for (let round = 0; round <= REROUTES; round++) {
+    for (const i of order) {
+      if (fixed[i]) continue;
+      const cable = cables[i];
+      placed = placed.filter(segment => segment.cable !== cable);
+      // If a group closes off every way round, going through it beats no route
+      const middle = search(cable, blockedFor(cable)) || search(cable, solid);
+      if (!middle) continue;
+      place(i, simplify([
+        { x: cable.from.x, y: cable.from.y },
+        ...middle,
+        { x: cable.to.x, y: cable.to.y }
+      ]));
+    }
   }
   return routes;
 }

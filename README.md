@@ -149,8 +149,9 @@ definitions:
 `style: knob` or `style: box` overrides how a control is drawn, and
 `bipolar: true` fills a knob's ring from noon.
 
-Give modules a `column` instead of a `position` to stack them in columns, with
-room for the cables in between:
+Give modules a `column` instead of a `position` to stack them in columns, in the
+order listed, with room for the cables in between. Modules move down to line up
+with the cables they connect to:
 
 ```yaml
 modules:

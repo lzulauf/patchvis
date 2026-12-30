@@ -383,8 +383,9 @@ function layout(modules, connections, opts) {
 }
 
 /**
- * Place modules that have a `column`: each column stacks from the top, and the
- * space between columns depends on how many cables start or end there
+ * Place modules that have a `column`: each column stacks in order, moving down
+ * where that makes a cable straight, and the space between columns depends on how
+ * many cables start or end there
  */
 function placeColumns(items, connections) {
   const placed = items.filter(item => item.module.column !== undefined);
@@ -399,12 +400,7 @@ function placeColumns(items, connections) {
   let x = 0;
   columns.forEach((column, i) => {
     const members = placed.filter(item => item.module.column === column);
-    let y = 0;
-    members.forEach(item => {
-      item.x = x;
-      item.y = y;
-      y += item.height + ROW_GAP;
-    });
+    members.forEach(item => { item.x = x; });
     // Each output on the left and input on the right needs about one lane
     const ends = new Set(between.flatMap(({ from, to }) => [
       ...(columnOf(from) === column ? [from] : []),
@@ -412,6 +408,60 @@ function placeColumns(items, connections) {
     ]));
     x += Math.max(...members.map(item => item.width)) + COLUMN_GAP + ends.size * COLUMN_LANE;
   });
+
+  // Aligning never makes the patch taller than its tallest column
+  const membersOf = column => placed.filter(item => item.module.column === column);
+  const stackHeight = members => members.reduce((sum, item) => sum + item.height + ROW_GAP, -ROW_GAP);
+  const limit = Math.max(0, ...columns.map(column => stackHeight(membersOf(column))));
+  const settled = new Set();
+  const align = column => {
+    const members = membersOf(column);
+    let next = 0;
+    members.forEach(item => {
+      item.y = Math.max(next, straightest(item, settled, between) ?? 0);
+      next = item.y + item.height + ROW_GAP;
+    });
+    let floor = limit;
+    [...members].reverse().forEach(item => {
+      item.y = Math.min(item.y, floor - item.height);
+      floor = item.y - ROW_GAP;
+    });
+    members.forEach(item => settled.add(item));
+  };
+  // The first column starts as a plain stack, then lines up with what follows
+  columns.forEach(align);
+  if (columns.length) align(columns[0]);
+}
+
+/** How far below a placed item's top edge one of its ports sits, or undefined */
+function portHeight(item, port) {
+  const cut = port.lastIndexOf(':');
+  const key = port.slice(0, cut);
+  const name = port.slice(cut + 1);
+  const part = item.sections
+    ? item.sections.find(section => section.key === key)
+    : item.module.name === key && { module: item.module, content: item.content, y: 0 };
+  if (!part) return undefined;
+  const index = Math.max(part.module.inputs.indexOf(name), part.module.outputs.indexOf(name));
+  return index < 0 ? undefined : part.y + part.content.portY(index);
+}
+
+/** The top edge that makes most of an item's cables to settled items straight */
+function straightest(item, settled, connections) {
+  const votes = new Map();
+  connections.forEach(({ from, to }) => {
+    [[from, to], [to, from]].forEach(([mine, theirs]) => {
+      const own = portHeight(item, mine);
+      if (own === undefined) return;
+      settled.forEach(other => {
+        const height = portHeight(other, theirs);
+        if (height === undefined) return;
+        const y = other.y + height - own;
+        if (y >= 0) votes.set(y, (votes.get(y) || 0) + 1);
+      });
+    });
+  });
+  return [...votes].sort((a, b) => b[1] - a[1])[0]?.[0];
 }
 
 /**
