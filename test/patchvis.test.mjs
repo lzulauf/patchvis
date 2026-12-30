@@ -9,6 +9,8 @@ import { THEMES, registerTheme } from '../src/themes.js';
 import { routeCables } from '../src/router.js';
 
 const load = name => yaml.load(fs.readFileSync(new URL(`../example/${name}`, import.meta.url), 'utf8'));
+// Plain rectangles and strokes, so positions are easy to read back
+const drawClassic = config => generateSVGFromConfig(config, { theme: 'classic' });
 const knob = settings => generateSVGFromConfig({ modules: [{ name: 'm', knobs: [{ name: 'k', ...settings }] }] });
 const arrange = settings => arrangeModule(
   parseConfig({ modules: [{ name: 'm', ...settings }] }).modules[0],
@@ -66,7 +68,7 @@ test('cables stay out of groups they do not connect to, and inside their own', (
       { from: 'G/one:out', to: 'G/two:in', color: 'gray' }
     ]
   };
-  const svg = generateSVGFromConfig(config);
+  const svg = drawClassic(config);
   const [, x, y, w, h] = svg.match(/<rect x="(\d+)" y="(\d+)" width="(\d+)" height="(\d+)" fill="#cfcfcf"/).map(Number);
   const cable = color => {
     const [, d] = svg.match(new RegExp(`<path d="([^"]+)" fill="none" stroke="${color}"`));
@@ -95,8 +97,8 @@ test('a group grows around its internal cables and moves its neighbours over', (
   });
   const rects = svg => [...svg.matchAll(/<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/g)]
     .map(m => m.slice(1).map(Number));
-  const plain = rects(generateSVGFromConfig(config([['one:a', 'two:a']])));
-  const svg = generateSVGFromConfig(config([
+  const plain = rects(drawClassic(config([['one:a', 'two:a']])));
+  const svg = drawClassic(config([
     ['one:a', 'two:a'], ['one:b', 'two:b'], ['one:c', 'two:c'], ['one:d', 'three:d'], ['three:a', 'one:a'], ['two:b', 'three:b']
   ]));
   const grown = rects(svg);
@@ -142,7 +144,7 @@ test('a knob with an input sits beside that port, and a switch is a box', () => 
 });
 
 test('columns place modules without overlap', () => {
-  const svg = generateSVGFromConfig({
+  const svg = drawClassic({
     modules: [['a', 1], ['b', 1], ['c', 2]].map(([name, column]) => ({ name, column, inputs: ['in'], outputs: ['out'] })),
     connections: [{ from: 'a:out', to: 'c:in' }]
   });
@@ -152,7 +154,7 @@ test('columns place modules without overlap', () => {
 });
 
 test('columns line a module up with its cables', () => {
-  const svg = generateSVGFromConfig({
+  const svg = drawClassic({
     modules: [
       { name: 'a', column: 1, outputs: ['x'] },
       { name: 'b', column: 1, outputs: ['l', 'r'] },
@@ -168,7 +170,7 @@ test('columns line a module up with its cables', () => {
 for (const theme of Object.keys(THEMES)) {
   test(`theme ${theme} draws every part`, () => {
     for (const name of ['patch.yaml', 'big-cat-roar.yaml']) {
-      const svg = generateSVGFromConfig(load(name), { theme });
+      const svg = drawClassic(load(name), { theme });
       assert.doesNotMatch(svg, /NaN|undefined|\[object/);
       for (const [, id] of svg.matchAll(/url\(#([^)]+)\)/g)) assert.ok(svg.includes(`id="${id}"`), `missing ${id}`);
     }

@@ -324,7 +324,10 @@
     // Load patch.yaml on startup
     async function loadDefaultPatch() {
       try {
-        const response = await fetch('patch.yaml');
+        // ?patch=name.yaml opens another patch from this folder
+        const requested = new URLSearchParams(location.search).get('patch') || '';
+        const file = /^[\w-]+\.yaml$/.test(requested) ? requested : 'patch.yaml';
+        const response = await fetch(file);
         if (response.ok) {
           defaultYaml = await response.text();
           editor.value = defaultYaml;

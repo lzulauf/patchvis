@@ -7,7 +7,8 @@ import {
   COMPONENTS, KNOB_START, KNOB_SWEEP, arcPath, knobSpan, knobText, onCircle, text
 } from './components.js';
 
-const light = {
+// The original look, and the starting point for the other themes
+const classic = {
   backgroundColor: '#f5f5f5',
   moduleColor: '#e0e0e0',
   groupColor: '#cfcfcf',
@@ -60,7 +61,7 @@ function portName({ name, kind, x, y }, theme) {
     : text(name, x - 12, y + 4, theme, { size: 10, anchor: 'end' });
 }
 
-// Daylight: white cards, calm outlines, and colour kept for cables and values
+// Light: white cards, calm outlines, and colour kept for cables and values
 const softKnob = (props, theme, small) => {
   const { x, y, radius, angle } = props;
   const ring = radius + (small ? 1.5 : 1);
@@ -73,7 +74,7 @@ const softKnob = (props, theme, small) => {
     `<circle cx="${x}" cy="${y}" r="${radius - (small ? 0.5 : 2)}" fill="${theme.controlColor}"/>` +
     `<line x1="${inner.x}" y1="${inner.y}" x2="${outer.x}" y2="${outer.y}" stroke="${theme.titleColor}" stroke-width="${small ? 1.5 : 2.25}" stroke-linecap="round"/>`;
 };
-const daylightComponents = {
+const lightComponents = {
   group: ({ name, x, y, width, height }, theme) =>
     `<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="${theme.groupColor}" stroke="${theme.groupStrokeColor}" stroke-width="1" rx="${theme.cornerRadius + 4}"/>` +
     text(name, x + 20, y + 23, theme, { size: 15, bold: true, anchor: 'start', color: theme.titleColor }),
@@ -262,11 +263,9 @@ const minimalComponents = {
 };
 
 export const THEMES = {
-  light,
-
-  daylight: {
-    ...light,
-    components: daylightComponents,
+  light: {
+    ...classic,
+    components: lightComponents,
     backgroundColor: '#f7f8fa',
     moduleColor: '#ffffff',
     headerColor: '#edf0f5',
@@ -297,8 +296,10 @@ export const THEMES = {
     fontFamily: '"Segoe UI", Inter, Helvetica, Arial, sans-serif'
   },
 
+  classic,
+
   dark: {
-    ...light,
+    ...classic,
     components: darkComponents,
     backgroundColor: '#16181d',
     moduleColor: '#2b2f38',
@@ -324,7 +325,7 @@ export const THEMES = {
   },
 
   blueprint: {
-    ...light,
+    ...classic,
     components: blueprintComponents,
     backgroundColor: '#12407a',
     moduleColor: '#12407a',
@@ -355,7 +356,7 @@ export const THEMES = {
 
   // Black on white: dash patterns take over from colour
   print: {
-    ...light,
+    ...classic,
     components: printComponents,
     backgroundColor: '#fff',
     moduleColor: '#fff',
@@ -380,7 +381,7 @@ export const THEMES = {
   },
 
   retro: {
-    ...light,
+    ...classic,
     components: retroComponents,
     backgroundColor: '#efe3c8',
     moduleColor: '#fbf4e2',
@@ -408,7 +409,7 @@ export const THEMES = {
   },
 
   minimal: {
-    ...light,
+    ...classic,
     components: minimalComponents,
     backgroundColor: '#fff',
     moduleColor: '#fff',

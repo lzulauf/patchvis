@@ -212,8 +212,8 @@ The same options can go under `options:` in the YAML.
 
 ### Themes
 
-Set `theme` in the options to `light` (the default), `daylight`, `dark`, `blueprint`,
-`print`, `retro` or `minimal`:
+Set `theme` in the options to `light` (the default), `classic`, `dark`,
+`blueprint`, `print`, `retro` or `minimal`:
 
 ```yaml
 options:
@@ -254,6 +254,9 @@ If your font is wider than Arial, set `textScale` so modules leave room for it.
 
 1. Build the library: `npm run build`
 2. Open `example/index.html` in a browser to see a live demonstration
+
+Add `?patch=big-cat-roar.yaml` to the address to open another patch from the
+`example` folder.
 
 ## API
 
