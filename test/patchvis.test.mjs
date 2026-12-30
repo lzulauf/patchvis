@@ -30,7 +30,7 @@ for (const name of ['patch.yaml', 'big-cat-roar.yaml']) {
 
 test('cables from different ports never run on top of each other', () => {
   const svg = generateSVGFromConfig(load('big-cat-roar.yaml'));
-  const cables = [...svg.matchAll(/<path d="(M [^A]+?)" fill="none" stroke="(?!#fff)[^"]+" stroke-width="2"\/>/g)]
+  const cables = [...svg.matchAll(/<path d="(M [^A"]+)" fill="none" stroke="(?!#fff)[^"]+" stroke-width="2"\/>/g)]
     .map(([, d]) => [...d.matchAll(/(?:[ML]|,) ([\d.]+) ([\d.]+)/g)].map(m => [Number(m[1]), Number(m[2])]));
   const { connections } = load('big-cat-roar.yaml');
   assert.equal(cables.length, connections.length);

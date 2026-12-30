@@ -154,33 +154,33 @@ modules:
         definition: ChangesDAHDSR
         knobs: {delay: 0.35, att: 0.5, hold: 0.45, dec: 0.6, sus: 0.5, rel: 0.6}
 
-  - name: VCA 1 bend
-    definition: VCA
+  # The Viggen. Mix isn't a separate module: the Viggen adds an unplugged output
+  # to the next one, so leave out 1 empty and take the mix from out 2.
+  - name: VCAs
     column: 3
-    knobs:
-      level: {value: 0.12, display: 10 to 15%}
-
-  - name: VCA 3 breath
-    definition: VCA
-    column: 3
-    knobs:
-      level: 0.6
-
-  - name: VCA 2 growl
-    definition: VCA
-    column: 3
-    knobs:
-      level: {value: 0.04, display: barely open}
-
-  # Not a separate module: the Viggen adds an unplugged output to the next one,
-  # so leave out 1 empty and take the mix from out 2
-  - name: Mix
-    definition: Mix
-    column: 4
+    sections:
+      - name: 1 bend
+        definition: VCA
+        row: 1
+        knobs:
+          level: {value: 0.12, display: 10 to 15%}
+      - name: Mix
+        definition: Mix
+        row: 1
+      - name: 2 growl
+        definition: VCA
+        row: 2
+        knobs:
+          level: {value: 0.04, display: barely open}
+      - name: 3 breath
+        definition: VCA
+        row: 3
+        knobs:
+          level: 0.6
 
   - name: Beehive
     definition: Plaits
-    column: 5
+    column: 4
     knobs:
       type: 0
       model: 3
@@ -194,7 +194,7 @@ modules:
 
   - name: Coral
     definition: Coral
-    column: 5
+    column: 4
     knobs:
       engine: 2
       oct: {value: 0.5, display: A1}
@@ -212,7 +212,7 @@ modules:
       noise*: {value: 0.8, display: above tone}
 
   - name: XLOC2
-    column: 6
+    column: 5
     sections:
       - name: LowerRenz
         definition: LowerRenz
@@ -252,27 +252,27 @@ modules:
 
   - name: Output
     definition: Output
-    column: 7
+    column: 6
 
 connections:
   - {from: "OXI One:gate_a", to: "Changes/1 pitch:gate", color: "blue", number: 1, label: all six envelopes}
   - {from: "OXI One:gate_b", to: "Coral:gate", color: "blue", number: 2, label: opens Coral}
-  - {from: "Changes/1 pitch:out", to: "VCA 1 bend:in", color: "orange", number: 3, label: pitch bend}
-  - {from: "XLOC2/VectorLFO:lfo_1", to: "VCA 2 growl:in", color: "green", number: 4, label: growl wobble}
-  - {from: "Changes/6 growl:out", to: "VCA 2 growl:cv", color: "green", number: 5, label: growl depth}
-  - {from: "Mix:out", to: "Beehive:v/oct", color: "orange", number: 6, label: bend + growl}
-  - {from: "Mix:out", to: "Coral:oct", color: "orange", number: 6}
+  - {from: "Changes/1 pitch:out", to: "VCAs/1 bend:in", color: "orange", number: 3, label: pitch bend}
+  - {from: "XLOC2/VectorLFO:lfo_1", to: "VCAs/2 growl:in", color: "green", number: 4, label: growl wobble}
+  - {from: "Changes/6 growl:out", to: "VCAs/2 growl:cv", color: "green", number: 5, label: growl depth}
+  - {from: "VCAs/Mix:out", to: "Beehive:v/oct", color: "orange", number: 6, label: bend + growl}
+  - {from: "VCAs/Mix:out", to: "Coral:oct", color: "orange", number: 6}
   - {from: "Changes/2 loudness:out", to: "Beehive:level", color: "green", number: 7, label: loudness}
   - {from: "Changes/3 mouth:out", to: "Beehive:timbre", color: "green", number: 8, label: mouth opening}
   - {from: "Beehive:out", to: "XLOC2/Input:in_l", color: "red", number: 9, label: throat}
-  - {from: "Coral:out_l", to: "VCA 3 breath:in", color: "red", number: 10, label: raw breath}
-  - {from: "Changes/4 breath:out", to: "VCA 3 breath:cv", color: "green", number: 11, label: breath loudness}
-  - {from: "VCA 3 breath:out", to: "XLOC2/Input:in_r", color: "red", number: 12, label: shaped breath}
+  - {from: "Coral:out_l", to: "VCAs/3 breath:in", color: "red", number: 10, label: raw breath}
+  - {from: "Changes/4 breath:out", to: "VCAs/3 breath:cv", color: "green", number: 11, label: breath loudness}
+  - {from: "VCAs/3 breath:out", to: "XLOC2/Input:in_r", color: "red", number: 12, label: shaped breath}
   - {from: "Changes/5 drive:out", to: "XLOC2/Grit:drv_cv", color: "green", number: 13, label: distortion drive}
   - {from: "XLOC2/Bungverb:out_l", to: "Output:left", color: "red", number: 14, label: left}
   - {from: "XLOC2/Bungverb:out_r", to: "Output:right", color: "red", number: 14, label: right}
-  - {from: "VCA 2 growl:out", to: "Mix:in_2", color: "gray"}
-  - {from: "VCA 1 bend:out", to: "Mix:in_1", color: "gray"}
+  - {from: "VCAs/2 growl:out", to: "VCAs/Mix:in_2", color: "gray"}
+  - {from: "VCAs/1 bend:out", to: "VCAs/Mix:in_1", color: "gray"}
   - {from: "XLOC2/LowerRenz:x", to: "XLOC2/VectorLFO:cv_1", color: "gray"}
   - {from: "XLOC2/Input:out", to: "XLOC2/Grit:in", color: "gray"}
   - {from: "XLOC2/Grit:out", to: "XLOC2/Dynamics:in", color: "gray"}
